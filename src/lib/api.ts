@@ -36,6 +36,17 @@ export async function call<T>(cmd: string, args: Record<string, unknown> = {}): 
   return j.data as T
 }
 
+/** True for http(s) links; custom source `homepage` fields are often free text. */
+export function isWebUrl(s?: string | null): s is string {
+  return !!s && /^https?:\/\/\S+$/i.test(s.trim())
+}
+
+/** Opens a link in the system browser (Tauri blocks `target="_blank"` windows). */
+export async function openExternal(url: string) {
+  if (isTauri) await invoke('open_url', { url })
+  else window.open(url, '_blank', 'noopener')
+}
+
 /**
  * Cover URL routed through the Rust cache (CORS enabled). With `source` and `px`
  * the platform's CDN is asked for that size first.

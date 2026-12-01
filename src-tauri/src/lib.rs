@@ -10,6 +10,29 @@ async fn call(cmd: String, args: Option<Value>, svc: tauri::State<'_, Arc<Servic
     svc.call(&cmd, args.unwrap_or(Value::Null)).await.map_err(|e| format!("{e:#}"))
 }
 
+/// Opens an http(s) link in the system browser. Tauri denies `target="_blank"`
+/// navigations by default, so links like a source's homepage go through here.
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    let url = tauri::Url::parse(url.trim()).map_err(|e| format!("无效的链接：{e}"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("只能打开 http(s) 链接".into());
+    }
+    let url = url.as_str();
+    // Each opener gets the URL as a single argv entry; no shell parses it.
+    #[cfg(target_os = "macos")]
+    let mut cmd = std::process::Command::new("open");
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = std::process::Command::new("xdg-open");
+    cmd.arg(url).spawn().map(drop).map_err(|e| format!("无法打开浏览器：{e}"))
+}
+
 fn query_param(query: &str, key: &str) -> Option<String> {
     query.split('&').find_map(|kv| {
         let (k, v) = kv.split_once('=')?;
@@ -50,7 +73,7 @@ pub fn run() {
             tauri::async_runtime::spawn(async move { svc.restore().await });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call])
+        .invoke_handler(tauri::generate_handler![call, open_url])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

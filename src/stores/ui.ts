@@ -10,7 +10,29 @@ export const ui = reactive({
   toasts: [] as Toast[],
   menu: null as null | { x: number; y: number; items: MenuItem[] },
   newPlaylist: null as null | { songs: MusicInfo[] },
+  confirm: null as null | ConfirmRequest,
 })
+
+export interface ConfirmRequest { message: string; okLabel: string; danger: boolean; resolve: (ok: boolean) => void }
+
+/**
+ * In-app replacement for `window.confirm`, which WKWebView (macOS) silently
+ * answers with "cancel" because wry does not implement the JS dialog delegate.
+ */
+export function confirmDialog(message: string, opts: { okLabel?: string; danger?: boolean } = {}): Promise<boolean> {
+  ui.confirm?.resolve(false)
+  return new Promise(resolve => {
+    ui.confirm = {
+      message,
+      okLabel: opts.okLabel ?? '确定',
+      danger: opts.danger ?? false,
+      resolve: ok => {
+        ui.confirm = null
+        resolve(ok)
+      },
+    }
+  })
+}
 
 let seq = 0
 export function toast(text: string, kind: Toast['kind'] = 'info', ms = 2600) {

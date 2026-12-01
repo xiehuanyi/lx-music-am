@@ -8,6 +8,7 @@ import LyricsView from './components/LyricsView.vue'
 import QueuePanel from './components/QueuePanel.vue'
 import ContextMenu from './components/ContextMenu.vue'
 import Toasts from './components/Toasts.vue'
+import ConfirmDialog from './components/ConfirmDialog.vue'
 import Icon from './components/Icon.vue'
 import { next, prev, seek, player, toggle } from './stores/player'
 import { settings } from './stores/settings'
@@ -84,6 +85,7 @@ onMounted(() => {
     <NowPlaying />
     <ContextMenu />
     <Toasts />
+    <ConfirmDialog />
   </div>
 </template>
 

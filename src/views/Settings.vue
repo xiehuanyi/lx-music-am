@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { api } from '../lib/api'
+import { api, isWebUrl, openExternal } from '../lib/api'
 import type { Quality, Source } from '../lib/types'
 import { QUALITY_NAMES, SOURCES, SOURCE_NAMES } from '../lib/types'
 import { settings } from '../stores/settings'
 import { refreshUserApi, userApiLabel, userApiState } from '../stores/userapi'
-import { toast } from '../stores/ui'
+import { confirmDialog, toast } from '../stores/ui'
 import Icon from '../components/Icon.vue'
 import Segmented from '../components/Segmented.vue'
 
@@ -67,9 +67,16 @@ async function activate(id: string | null) {
   }
 }
 async function remove(id: string, name: string) {
-  if (!confirm(`移除自定义源「${name}」？`)) return
+  if (!(await confirmDialog(`移除自定义源「${name}」？`, { okLabel: '移除', danger: true }))) return
   await api.userApiRemove(id)
   await refreshUserApi()
+}
+async function openLink(link: string) {
+  try {
+    await openExternal(link)
+  } catch (err) {
+    toast(err instanceof Error ? err.message : String(err), 'error', 4000)
+  }
 }
 onMounted(refreshUserApi)
 </script>
@@ -105,7 +112,7 @@ onMounted(refreshUserApi)
             </span>
           </div>
         </div>
-        <a v-if="a.homepage" class="link" :href="a.homepage" target="_blank" title="主页"><Icon name="link" :size="15" /></a>
+        <a v-if="isWebUrl(a.homepage)" class="link" :href="a.homepage" :title="a.homepage" @click.prevent="openLink(a.homepage)"><Icon name="link" :size="15" /></a>
         <button class="del" title="移除" @click="remove(a.id, a.name)"><Icon name="trash" :size="15" /></button>
       </div>
       <div class="row import">
@@ -118,7 +125,9 @@ onMounted(refreshUserApi)
     <div v-if="st.alert" class="card alert">
       <div class="row"><b>自定义源更新提示</b></div>
       <div class="row pre">{{ st.alert.log }}</div>
-      <div v-if="st.alert.updateUrl" class="row"><a :href="st.alert.updateUrl" target="_blank" class="pill-btn small">前往更新</a></div>
+      <div v-if="isWebUrl(st.alert.updateUrl)" class="row">
+        <a :href="st.alert.updateUrl" class="pill-btn small" @click.prevent="openLink(st.alert.updateUrl)">前往更新</a>
+      </div>
     </div>
     <button v-if="st.logs.length" class="logs-toggle" @click="showLogs = !showLogs">{{ showLogs ? '隐藏' : '查看' }}脚本日志（{{ st.logs.length }}）</button>
     <div v-if="showLogs" class="card logs">

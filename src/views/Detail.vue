@@ -7,7 +7,7 @@ import type { MusicInfo, Source } from '../lib/types'
 import { SOURCE_NAMES } from '../lib/types'
 import { createPlaylist, deletePlaylist, findList, library, renamePlaylist } from '../stores/library'
 import { playList, shufflePlay, addToQueue } from '../stores/player'
-import { openMenu, toast } from '../stores/ui'
+import { confirmDialog, openMenu, toast } from '../stores/ui'
 import Cover from '../components/Cover.vue'
 import Icon from '../components/Icon.vue'
 import SongTable from '../components/SongTable.vue'
@@ -130,8 +130,8 @@ function more(e: MouseEvent) {
     items.push({ label: '重命名', action: () => void startRename() })
     items.push({
       label: '删除播放列表',
-      action: () => {
-        if (!props.id || !confirm(`删除「${title.value}」？`)) return
+      action: async () => {
+        if (!props.id || !(await confirmDialog(`删除「${title.value}」？`, { okLabel: '删除', danger: true }))) return
         deletePlaylist(props.id)
         router.replace('/')
       },
