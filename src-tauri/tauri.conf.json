@@ -32,7 +32,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "category": "Audio",
+    "category": "Music",
     "shortDescription": "Apple Music 风格的洛雪音乐客户端",
     "icon": [
       "icons/32x32.png",
