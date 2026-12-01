@@ -1,0 +1,69 @@
+// Mirrors crates/lx-core/src/models.rs (LX Music v2 shapes).
+export type Source = 'kw' | 'kg' | 'tx' | 'wy' | 'mg'
+export type Quality = '128k' | '320k' | 'flac' | 'flac24bit'
+
+export interface QualityInfo { type: Quality; size: string | null; hash?: string }
+
+export interface MusicMeta {
+  songId: string
+  albumName: string
+  picUrl?: string | null
+  qualitys: QualityInfo[]
+  _qualitys: Partial<Record<Quality, { size: string | null; hash?: string }>>
+  albumId?: string
+  hash?: string
+  albumAudioId?: string
+  strMediaMid?: string
+  id?: number
+  albumMid?: string
+  copyrightId?: string
+  lrcUrl?: string
+  mrcUrl?: string
+  trcUrl?: string
+}
+
+export interface MusicInfo {
+  id: string
+  name: string
+  singer: string
+  source: Source
+  interval: string | null
+  meta: MusicMeta
+}
+
+export interface SearchResult { list: MusicInfo[]; allPage: number; total: number; limit: number; source: Source }
+export interface LyricInfo { lyric: string; tlyric?: string | null; rlyric?: string | null; lxlyric?: string | null }
+export interface BoardItem { id: string; name: string; bangid: string; pic?: string | null }
+export interface BoardListResult { list: MusicInfo[]; total: number; limit: number; page: number; source: Source }
+export interface SongListSort { id: string; name: string }
+export interface Tag { id: string; name: string }
+export interface TagsResult { hotTag: Tag[]; tags: { name: string; list: Tag[] }[]; source: Source }
+export interface SongListItem {
+  id: string; name: string; img: string; author: string; playCount: string
+  desc?: string | null; total?: number | null; time?: string | null; source: Source
+}
+export interface SongListPage { list: SongListItem[]; total: number; page: number; limit: number; source: Source }
+export interface SongListDetail {
+  list: MusicInfo[]; page: number; limit: number; total: number; source: Source
+  info: { name: string; img: string; desc?: string | null; author: string; playCount: string }
+}
+
+export interface UserApiInfo { id: string; name: string; description: string; version: string; author: string; homepage: string }
+export interface UserApiStatus {
+  activeId: string | null
+  status: 'none' | 'loading' | 'ok' | 'error'
+  message: string | null
+  sources: { sources: Partial<Record<Source | 'local', { type: string; actions: string[]; qualitys: Quality[] }>> } | null
+  alert: { log: string; updateUrl?: string | null } | null
+  logs: { level: string; message: string }[]
+}
+
+export interface UserList { id: string; name: string; createdAt: number; list: MusicInfo[] }
+
+export const SOURCE_NAMES: Record<Source, string> = {
+  kw: '酷我', kg: '酷狗', tx: 'QQ音乐', wy: '网易云', mg: '咪咕',
+}
+export const SOURCES: Source[] = ['kw', 'kg', 'tx', 'wy', 'mg']
+export const QUALITY_NAMES: Record<Quality, string> = {
+  '128k': '标准 128k', '320k': '高品质 320k', flac: '无损 FLAC', flac24bit: 'Hi-Res 24bit',
+}

@@ -1,0 +1,28 @@
+import { reactive } from 'vue'
+import type { MusicInfo } from '../lib/types'
+
+export interface Toast { id: number; text: string; kind: 'info' | 'error' }
+export interface MenuItem { label: string; action?: () => void; danger?: boolean; children?: MenuItem[]; disabled?: boolean; divider?: boolean }
+
+export const ui = reactive({
+  nowPlaying: false,
+  sidePanel: null as null | 'queue' | 'lyrics',
+  toasts: [] as Toast[],
+  menu: null as null | { x: number; y: number; items: MenuItem[] },
+  newPlaylist: null as null | { songs: MusicInfo[] },
+})
+
+let seq = 0
+export function toast(text: string, kind: Toast['kind'] = 'info', ms = 2600) {
+  const id = ++seq
+  ui.toasts.push({ id, text, kind })
+  setTimeout(() => {
+    const i = ui.toasts.findIndex(t => t.id === id)
+    if (i >= 0) ui.toasts.splice(i, 1)
+  }, ms)
+}
+
+export function openMenu(e: MouseEvent, items: MenuItem[]) {
+  e.preventDefault()
+  ui.menu = { x: e.clientX, y: e.clientY, items }
+}

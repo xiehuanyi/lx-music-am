@@ -1,0 +1,8 @@
+node_modules
+dist
+target
+.devdata
+src-tauri/gen
+# Local screenshots contain third-party album art; keep them out of the repo.
+art/screenshots
+*.log

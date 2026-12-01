@@ -1,0 +1,287 @@
+/* Design tokens in the spirit of macOS Music: quiet greys, one red accent,
+   tight type, rounded artwork, translucent bars. */
+:root {
+  --accent: #fa2d48;
+  --accent-hover: #e8263f;
+  --accent-soft: rgba(250, 45, 72, 0.12);
+
+  --bg: #ffffff;
+  --bg-elev: #ffffff;
+  --sidebar: rgba(243, 242, 245, 0.92);
+  --toolbar: rgba(250, 250, 252, 0.86);
+  --lcd: rgba(0, 0, 0, 0.035);
+  --lcd-border: rgba(0, 0, 0, 0.07);
+  --fill: rgba(0, 0, 0, 0.05);
+  --fill-strong: rgba(0, 0, 0, 0.09);
+  --row-alt: rgba(0, 0, 0, 0.025);
+  --row-hover: rgba(0, 0, 0, 0.05);
+  --sep: rgba(0, 0, 0, 0.08);
+  --text: rgba(0, 0, 0, 0.87);
+  --text-2: rgba(0, 0, 0, 0.54);
+  --text-3: rgba(0, 0, 0, 0.34);
+  --shadow-art: 0 6px 18px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08);
+  --shadow-pop: 0 12px 40px rgba(0, 0, 0, 0.18), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+  --placeholder: linear-gradient(135deg, #ececef, #dcdce1);
+
+  --radius-art: 8px;
+  --radius-ctl: 7px;
+  --sidebar-w: 236px;
+  --toolbar-h: 56px;
+
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', 'PingFang SC', 'Hiragino Sans GB',
+    'Noto Sans CJK SC', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter Variable', 'PingFang SC',
+    'Noto Sans CJK SC', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --accent: #fa3e56;
+  --accent-hover: #ff5a6e;
+  --accent-soft: rgba(250, 62, 86, 0.18);
+  --bg: #1e1e20;
+  --bg-elev: #2a2a2d;
+  --sidebar: rgba(38, 38, 41, 0.94);
+  --toolbar: rgba(32, 32, 35, 0.86);
+  --lcd: rgba(255, 255, 255, 0.05);
+  --lcd-border: rgba(255, 255, 255, 0.08);
+  --fill: rgba(255, 255, 255, 0.07);
+  --fill-strong: rgba(255, 255, 255, 0.12);
+  --row-alt: rgba(255, 255, 255, 0.03);
+  --row-hover: rgba(255, 255, 255, 0.07);
+  --sep: rgba(255, 255, 255, 0.09);
+  --text: rgba(255, 255, 255, 0.92);
+  --text-2: rgba(255, 255, 255, 0.56);
+  --text-3: rgba(255, 255, 255, 0.34);
+  --shadow-art: 0 6px 20px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-pop: 0 14px 44px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  --placeholder: linear-gradient(135deg, #333338, #27272b);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* macOS: transparent window over the native "sidebar" material. Only the sidebar
+   lets it through; the content column stays opaque. */
+:root.vibrancy,
+:root.vibrancy body,
+:root.vibrancy .app {
+  background: transparent !important;
+}
+:root.vibrancy {
+  --sidebar: rgba(246, 246, 248, 0.42);
+}
+:root.vibrancy[data-theme='dark'] {
+  --sidebar: rgba(30, 30, 32, 0.45);
+}
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+body {
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.38;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: 'cv11', 'ss03';
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: default;
+}
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+img {
+  -webkit-user-drag: none;
+}
+::selection {
+  background: var(--accent-soft);
+}
+
+/* Thin overlay scrollbars like macOS. */
+::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 8px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+*:hover::-webkit-scrollbar-thumb {
+  background-color: var(--fill-strong);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ellipsis {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.page {
+  padding: 22px 34px 60px;
+  max-width: 1500px;
+}
+.page-title {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 8px 0 18px;
+}
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.012em;
+  margin: 30px 0 12px;
+}
+.section-title .more {
+  color: var(--text-3);
+  display: inline-flex;
+}
+.section-title a:hover .more,
+.section-title a:hover {
+  color: var(--text);
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 26px 20px;
+}
+.pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 16px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  font-size: 13px;
+  transition: background 0.15s;
+}
+.pill-btn:hover {
+  background: var(--accent-hover);
+}
+.pill-btn:active {
+  filter: brightness(0.92);
+}
+.pill-btn.ghost {
+  background: var(--fill);
+  color: var(--accent);
+}
+.pill-btn.ghost:hover {
+  background: var(--fill-strong);
+}
+.pill-btn.small {
+  height: 26px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+.chip {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 13px;
+  background: var(--fill);
+  color: var(--text);
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.chip:hover {
+  background: var(--fill-strong);
+}
+.chip.on {
+  background: var(--text);
+  color: var(--bg);
+}
+.text-input {
+  height: 30px;
+  border-radius: 7px;
+  border: 0;
+  outline: none;
+  padding: 0 10px;
+  background: var(--fill);
+  user-select: text;
+}
+.text-input:focus {
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 1px var(--accent);
+}
+.empty {
+  padding: 70px 0;
+  text-align: center;
+  color: var(--text-2);
+}
+.empty b {
+  display: block;
+  color: var(--text);
+  font-size: 17px;
+  margin-bottom: 6px;
+}
+.skeleton {
+  background: var(--placeholder);
+  border-radius: var(--radius-art);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.6;
+  }
+}
+.spin {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--fill-strong);
+  border-top-color: var(--text-2);
+  animation: spin 0.8s linear infinite;
+  display: inline-block;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}

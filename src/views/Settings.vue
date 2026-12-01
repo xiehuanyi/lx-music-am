@@ -1,0 +1,388 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { api } from '../lib/api'
+import type { Quality, Source } from '../lib/types'
+import { QUALITY_NAMES, SOURCES, SOURCE_NAMES } from '../lib/types'
+import { settings } from '../stores/settings'
+import { refreshUserApi, userApiLabel, userApiState } from '../stores/userapi'
+import { toast } from '../stores/ui'
+import Icon from '../components/Icon.vue'
+import Segmented from '../components/Segmented.vue'
+
+const url = ref('')
+const busy = ref(false)
+const fileInput = ref<HTMLInputElement>()
+const showLogs = ref(false)
+const st = computed(() => userApiState.status)
+const caps = computed(() => st.value.sources?.sources ?? {})
+
+const themeOpts = [
+  { value: 'auto' as const, label: '自动' },
+  { value: 'light' as const, label: '浅色' },
+  { value: 'dark' as const, label: '深色' },
+]
+const qualities: Quality[] = ['128k', '320k', 'flac', 'flac24bit']
+
+async function afterImport(id: string, name: string) {
+  toast(`已导入「${name}」`)
+  if (!st.value.activeId || st.value.status !== 'ok') await activate(id)
+  else await refreshUserApi()
+}
+async function importFile(e: Event) {
+  const f = (e.target as HTMLInputElement).files?.[0]
+  if (!f) return
+  busy.value = true
+  try {
+    const info = await api.userApiImport(await f.text())
+    await afterImport(info.id, info.name)
+  } catch (err) {
+    toast(err instanceof Error ? err.message : String(err), 'error', 4000)
+  } finally {
+    busy.value = false
+    if (fileInput.value) fileInput.value.value = ''
+  }
+}
+async function importUrl() {
+  if (!url.value.trim()) return
+  busy.value = true
+  try {
+    const info = await api.userApiImportUrl(url.value.trim())
+    url.value = ''
+    await afterImport(info.id, info.name)
+  } catch (err) {
+    toast(err instanceof Error ? err.message : String(err), 'error', 4000)
+  } finally {
+    busy.value = false
+  }
+}
+async function activate(id: string | null) {
+  busy.value = true
+  userApiState.status = { ...userApiState.status, activeId: id, status: id ? 'loading' : 'none', message: null }
+  try {
+    userApiState.status = await api.userApiActivate(id)
+    await refreshUserApi()
+    if (userApiState.status.status === 'error') toast(userApiLabel.value, 'error', 4500)
+  } finally {
+    busy.value = false
+  }
+}
+async function remove(id: string, name: string) {
+  if (!confirm(`移除自定义源「${name}」？`)) return
+  await api.userApiRemove(id)
+  await refreshUserApi()
+}
+onMounted(refreshUserApi)
+</script>
+
+<template>
+  <div class="page settings">
+    <h1 class="page-title">设置</h1>
+
+    <h2 class="group-title">自定义源</h2>
+    <p class="hint">
+      本应用不提供任何音乐资源，播放链接由你导入的洛雪音乐（LX Music）自定义源脚本提供。脚本在 Rust 内置的 QuickJS 沙盒里运行，只能通过受控的网络请求访问外部。
+    </p>
+    <div class="card">
+      <div v-if="!userApiState.list.length" class="row muted">还没有导入自定义源</div>
+      <div v-for="a in userApiState.list" :key="a.id" class="row api" :class="{ active: st.activeId === a.id }">
+        <button class="radio" :class="{ on: st.activeId === a.id }" :disabled="busy" @click="activate(st.activeId === a.id ? null : a.id)">
+          <span />
+        </button>
+        <div class="api-info">
+          <div class="api-name">
+            {{ a.name }} <span v-if="a.version" class="ver">v{{ a.version }}</span>
+            <span v-if="st.activeId === a.id" class="status" :class="st.status">
+              {{ st.status === 'ok' ? '正常' : st.status === 'loading' ? '加载中' : st.status === 'error' ? '出错' : '' }}
+            </span>
+          </div>
+          <div class="api-desc">
+            {{ a.description || '—' }}<template v-if="a.author"> · {{ a.author }}</template>
+          </div>
+          <div v-if="st.activeId === a.id && st.status === 'error'" class="api-err">{{ st.message }}</div>
+          <div v-if="st.activeId === a.id && st.status === 'ok'" class="caps">
+            <span v-for="s in SOURCES" :key="s" class="cap" :class="{ off: !caps[s] }">
+              {{ SOURCE_NAMES[s] }}<template v-if="caps[s]"> · {{ caps[s]!.qualitys.join('/') }}</template>
+            </span>
+          </div>
+        </div>
+        <a v-if="a.homepage" class="link" :href="a.homepage" target="_blank" title="主页"><Icon name="link" :size="15" /></a>
+        <button class="del" title="移除" @click="remove(a.id, a.name)"><Icon name="trash" :size="15" /></button>
+      </div>
+      <div class="row import">
+        <button class="pill-btn small" :disabled="busy" @click="fileInput?.click()"><Icon name="file" :size="14" />从文件导入</button>
+        <input ref="fileInput" type="file" accept=".js,text/javascript" hidden @change="importFile" />
+        <input v-model="url" class="text-input" placeholder="或粘贴脚本链接 https://…" @keydown.enter="importUrl" />
+        <button class="pill-btn small ghost" :disabled="busy || !url" @click="importUrl">导入</button>
+      </div>
+    </div>
+    <div v-if="st.alert" class="card alert">
+      <div class="row"><b>自定义源更新提示</b></div>
+      <div class="row pre">{{ st.alert.log }}</div>
+      <div v-if="st.alert.updateUrl" class="row"><a :href="st.alert.updateUrl" target="_blank" class="pill-btn small">前往更新</a></div>
+    </div>
+    <button v-if="st.logs.length" class="logs-toggle" @click="showLogs = !showLogs">{{ showLogs ? '隐藏' : '查看' }}脚本日志（{{ st.logs.length }}）</button>
+    <div v-if="showLogs" class="card logs">
+      <div v-for="(l, i) in st.logs" :key="i" class="log" :class="l.level">{{ l.message }}</div>
+    </div>
+
+    <h2 class="group-title">播放</h2>
+    <div class="card">
+      <div class="row">
+        <span class="label">首选音质</span>
+        <select v-model="settings.quality" class="select">
+          <option v-for="q in qualities" :key="q" :value="q">{{ QUALITY_NAMES[q] }}</option>
+        </select>
+      </div>
+      <div class="row">
+        <span class="label">播放出错时自动播放下一首</span>
+        <input v-model="settings.autoSkip" type="checkbox" class="switch" />
+      </div>
+      <div class="row">
+        <span class="label">主页与搜索的默认平台</span>
+        <select v-model="settings.source" class="select">
+          <option v-for="s in SOURCES" :key="s" :value="s as Source">{{ SOURCE_NAMES[s] }}</option>
+        </select>
+      </div>
+    </div>
+
+    <h2 class="group-title">外观</h2>
+    <div class="card">
+      <div class="row">
+        <span class="label">外观</span>
+        <Segmented v-model="settings.theme" :options="themeOpts" />
+      </div>
+      <div class="row">
+        <span class="label">播放页动态背景</span>
+        <input v-model="settings.animatedBackground" type="checkbox" class="switch" />
+      </div>
+      <div class="row">
+        <span class="label">歌词远处行模糊</span>
+        <input v-model="settings.lyricBlur" type="checkbox" class="switch" />
+      </div>
+      <div class="row">
+        <span class="label">显示歌词翻译</span>
+        <input v-model="settings.showTranslation" type="checkbox" class="switch" />
+      </div>
+      <div class="row">
+        <span class="label">显示罗马音</span>
+        <input v-model="settings.showRoma" type="checkbox" class="switch" />
+      </div>
+    </div>
+
+    <h2 class="group-title">关于</h2>
+    <div class="card">
+      <div class="row about">
+        <div>
+          <b>洛雪音乐 AM</b> 0.1.0 · Rust + Tauri<br />
+          <span class="muted">
+            搜索、排行榜、歌单与歌词接口移植自 LX Music（lyswhut/lx-music-desktop，Apache-2.0）。界面风格参考 Apple Music，与 Apple 无关。
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.settings {
+  max-width: 820px;
+}
+.group-title {
+  margin: 28px 0 8px 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+.hint {
+  margin: 0 4px 10px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.card {
+  border-radius: 10px;
+  background: var(--row-alt);
+  box-shadow: inset 0 0 0 1px var(--sep);
+  overflow: hidden;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 14px;
+}
+.row + .row {
+  border-top: 1px solid var(--sep);
+}
+.label {
+  flex: 1;
+}
+.muted {
+  color: var(--text-2);
+}
+.api {
+  align-items: flex-start;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+.radio {
+  margin-top: 2px;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+  display: grid;
+  place-items: center;
+}
+.radio.on {
+  background: var(--accent);
+  box-shadow: none;
+}
+.radio.on span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff;
+}
+.api-info {
+  flex: 1;
+  min-width: 0;
+}
+.api-name {
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ver {
+  font-weight: 500;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.status {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--fill);
+}
+.status.ok {
+  color: #1f9d48;
+  background: rgba(48, 209, 88, 0.15);
+}
+.status.error {
+  color: #e5383b;
+  background: rgba(255, 69, 58, 0.14);
+}
+.api-desc {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.api-err {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #e5383b;
+  user-select: text;
+}
+.caps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.cap {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.cap.off {
+  background: var(--fill);
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.link,
+.del {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+}
+.link:hover,
+.del:hover {
+  background: var(--fill);
+}
+.import .text-input {
+  flex: 1;
+}
+.alert .pre {
+  white-space: pre-wrap;
+  font-size: 12px;
+  user-select: text;
+}
+.logs-toggle {
+  margin: 8px 4px;
+  font-size: 12px;
+  color: var(--accent);
+}
+.logs {
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px 12px;
+  font-family: ui-monospace, 'JetBrains Mono', monospace;
+  font-size: 11px;
+  user-select: text;
+}
+.log.error {
+  color: #e5383b;
+}
+.log.warn {
+  color: #c98a00;
+}
+.select {
+  height: 28px;
+  border-radius: 6px;
+  border: 0;
+  padding: 0 8px;
+  background: var(--fill);
+  color: var(--text);
+}
+.switch {
+  appearance: none;
+  width: 38px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--fill-strong);
+  position: relative;
+  transition: background 0.2s;
+  margin: 0;
+}
+.switch::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.25s var(--ease-spring);
+}
+.switch:checked {
+  background: #30d158;
+}
+.switch:checked::after {
+  transform: translateX(16px);
+}
+.about {
+  line-height: 1.6;
+}
+</style>
