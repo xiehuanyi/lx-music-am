@@ -1,14 +1,21 @@
 <script setup lang="ts">
 // Living artwork background: a 6×6 sample of the cover, saturated and upscaled,
 // on three slowly drifting layers. Cheap: no live blur filters.
+//
+// Memory: WebKit rasterizes a layer with a running transform animation at its
+// laid-out size, so 150vmax layers cost ~100 MB each on a Retina screen (about
+// 280 MB for the set, double during a cross-fade). Each layer is therefore laid
+// out 1/20 of its visual size and blown up by `scale()`; the GPU does the
+// upscaling and the whole set costs a few MB. The blob's soft edge is baked into
+// the image instead of a CSS mask, which would need its own full-size buffer.
 import { ref, watch } from 'vue'
 import { settings } from '../stores/settings'
 
 const props = defineProps<{ src: string }>()
-const layers = ref<{ key: number; url: string }[]>([])
+const layers = ref<{ key: number; plain: string; soft: string }[]>([])
 let seq = 0
 
-function load(src: string): Promise<string> {
+function load(src: string): Promise<{ plain: string; soft: string }> {
   return new Promise((resolve, reject) => {
     const im = new Image()
     im.crossOrigin = 'anonymous'
@@ -40,7 +47,16 @@ function load(src: string): Promise<string> {
       o.imageSmoothingQuality = 'high'
       o.drawImage(tiny, 0, 0, 64, 64)
       try {
-        resolve(out.toDataURL('image/png'))
+        const plain = out.toDataURL('image/png')
+        // Soft blob: the old `radial-gradient(closest-side, #000 35%, transparent)`
+        // mask, baked into the pixels so the <img> needs no CSS mask.
+        const g = o.createRadialGradient(32, 32, 0, 32, 32, 32)
+        g.addColorStop(0.35, '#000')
+        g.addColorStop(1, 'rgba(0,0,0,0)')
+        o.globalCompositeOperation = 'destination-in'
+        o.fillStyle = g
+        o.fillRect(0, 0, 64, 64)
+        resolve({ plain, soft: out.toDataURL('image/png') })
       } catch (e) {
         reject(e)
       }
@@ -56,9 +72,9 @@ watch(
     if (!src) return
     const key = ++seq
     try {
-      const url = await load(src)
+      const imgs = await load(src)
       if (key !== seq) return
-      layers.value = [...layers.value.slice(-1), { key, url }]
+      layers.value = [...layers.value.slice(-1), { key, ...imgs }]
       setTimeout(() => {
         if (layers.value.length > 1) layers.value = layers.value.slice(-1)
       }, 1400)
@@ -74,9 +90,9 @@ watch(
   <div class="bg" :class="{ still: !settings.animatedBackground }">
     <TransitionGroup name="fade">
       <div v-for="l in layers" :key="l.key" class="set">
-        <div class="layer a" :style="{ backgroundImage: `url(${l.url})` }" />
-        <div class="layer b" :style="{ backgroundImage: `url(${l.url})` }" />
-        <div class="layer c" :style="{ backgroundImage: `url(${l.url})` }" />
+        <img class="layer a" :src="l.plain" alt="" draggable="false" />
+        <img class="layer b" :src="l.soft" alt="" draggable="false" />
+        <img class="layer c" :src="l.soft" alt="" draggable="false" />
       </div>
     </TransitionGroup>
     <div class="shade" />
@@ -94,60 +110,59 @@ watch(
   position: absolute;
   inset: 0;
 }
+/* Visual sizes are 150/120/90vmax; each box is 1/20 of that, centred on the same
+   point, and `spin` scales it back up by 20 (see the note at the top). */
 .layer {
   position: absolute;
-  background-size: cover;
-  background-position: center;
+  display: block;
+  max-width: none;
+  user-select: none;
+  pointer-events: none;
   will-change: transform;
-  /* Soft blobs: fade each layer out toward its edge so no outline shows. */
-  -webkit-mask-image: radial-gradient(closest-side, #000 35%, transparent 100%);
-  mask-image: radial-gradient(closest-side, #000 35%, transparent 100%);
 }
 .a {
-  width: 150vmax;
-  height: 150vmax;
-  left: -40vmax;
-  top: -55vmax;
-  -webkit-mask-image: none;
-  mask-image: none;
+  width: 7.5vmax;
+  height: 7.5vmax;
+  left: calc(35vmax - 3.75vmax);
+  top: calc(20vmax - 3.75vmax);
   animation: spin 70s linear infinite;
 }
 .b {
-  width: 120vmax;
-  height: 120vmax;
-  right: -50vmax;
-  bottom: -55vmax;
+  width: 6vmax;
+  height: 6vmax;
+  left: calc(100vw - 10vmax - 3vmax);
+  top: calc(100vh - 5vmax - 3vmax);
   opacity: 0.9;
-  background-position: 80% 20%;
   animation: spin 48s linear infinite reverse;
 }
 .c {
-  width: 90vmax;
-  height: 90vmax;
-  left: -25vmax;
-  bottom: -45vmax;
+  width: 4.5vmax;
+  height: 4.5vmax;
+  left: calc(20vmax - 2.25vmax);
+  top: calc(100vh - 2.25vmax);
   opacity: 0.8;
-  background-position: 20% 80%;
   animation: spin 36s linear infinite;
   animation-delay: -12s;
 }
 .still .layer {
   animation: none;
+  transform: scale(20);
 }
 .shade {
   position: absolute;
   inset: 0;
   background: radial-gradient(ellipse at 30% 40%, rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.32));
 }
+/* scale(1.15 → 1.3 → 1.15) on top of the ×20 blow-up. */
 @keyframes spin {
   from {
-    transform: rotate(0deg) scale(1.15);
+    transform: rotate(0deg) scale(23);
   }
   50% {
-    transform: rotate(180deg) scale(1.3);
+    transform: rotate(180deg) scale(26);
   }
   to {
-    transform: rotate(360deg) scale(1.15);
+    transform: rotate(360deg) scale(23);
   }
 }
 .fade-enter-active {
