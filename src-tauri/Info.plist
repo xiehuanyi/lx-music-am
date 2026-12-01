@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged by the Tauri CLI into the macOS bundle's Info.plist. -->
+<plist version="1.0">
+<dict>
+	<!-- Custom sources often return plain http:// audio links (e.g. Kuwo, NetEase CDNs).
+	     Without this, App Transport Security makes WKWebView reject them and <audio>
+	     fails with MEDIA_ERR_SRC_NOT_SUPPORTED. Only web content is exempted. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
+</dict>
+</plist>
