@@ -37,6 +37,7 @@ let loadSeq = 0
 let fails = 0
 let pendingSeek = 0
 let loadedUrlFor = ''
+let refetchedFor = ''
 const history: number[] = []
 
 audio.volume = settings.volume
@@ -53,6 +54,7 @@ audio.addEventListener('playing', () => {
   player.playing = true
   player.loading = false
   fails = 0
+  refetchedFor = ''
 })
 audio.addEventListener('pause', () => (player.playing = false))
 audio.addEventListener('waiting', () => (player.loading = true))
@@ -76,7 +78,9 @@ audio.addEventListener('error', () => {
         ? '网络错误'
         : '无法播放'
   // A long pause can outlive a signed URL: refetch once at the same position.
-  if (player.time > 1 && loadedUrlFor === current.value.id) {
+  // `refetchedFor` stops a loop when the fresh link fails as well.
+  if (player.time > 1 && loadedUrlFor === current.value.id && refetchedFor !== current.value.id) {
+    refetchedFor = current.value.id
     loadedUrlFor = ''
     pendingSeek = player.time
     void load(player.index, true)
@@ -159,10 +163,15 @@ async function load(index: number, autoplay = true) {
   } catch (e) {
     if (seq !== loadSeq) return
     const msg = e instanceof Error ? e.message : String(e)
-    if ((e as DOMException)?.name === 'NotAllowedError' || (e as DOMException)?.name === 'AbortError') {
+    const name = (e as DOMException)?.name
+    if (name === 'NotAllowedError' || name === 'AbortError') {
       player.loading = false
       return
     }
+    // An unplayable link also fires the audio 'error' event, which reports it in
+    // Chinese and auto-skips; failing here too showed WebKit's English "The
+    // operation is not supported." and skipped two songs at once.
+    if (name === 'NotSupportedError') return
     fail(msg)
   }
 }
