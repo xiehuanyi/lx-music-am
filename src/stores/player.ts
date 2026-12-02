@@ -35,7 +35,14 @@ export function now(): number {
 
 let loadSeq = 0
 let fails = 0
-let pendingSeek = 0
+/**
+ * Where to start a song once its stream loads (restored queue, a seek before the
+ * link arrived, refetching an expired link). Tied to one song id: a bare number
+ * leaked into whatever song was opened next, which then started mid-way.
+ */
+let pendingSeek: { id: string; t: number } | null = null
+const setPendingSeek = (id: string, t: number) => (pendingSeek = t > 0 ? { id, t } : null)
+const pendingSeekFor = (id: string) => (pendingSeek?.id === id ? pendingSeek.t : 0)
 let loadedUrlFor = ''
 let refetchedFor = ''
 const history: number[] = []
@@ -82,7 +89,7 @@ audio.addEventListener('error', () => {
   if (player.time > 1 && loadedUrlFor === current.value.id && refetchedFor !== current.value.id) {
     refetchedFor = current.value.id
     loadedUrlFor = ''
-    pendingSeek = player.time
+    setPendingSeek(current.value.id, player.time)
     void load(player.index, true)
     return
   }
@@ -136,7 +143,7 @@ async function load(index: number, autoplay = true) {
   player.index = index
   player.error = ''
   if (!sameSong) {
-    player.time = pendingSeek || 0
+    player.time = pendingSeekFor(song.id)
     player.duration = parseInterval(song.interval)
     player.buffered = 0
     player.cover = song.meta.picUrl || ''
@@ -153,10 +160,12 @@ async function load(index: number, autoplay = true) {
     player.quality = quality
     loadedUrlFor = song.id
     audio.src = url
-    if (pendingSeek) {
-      const t = pendingSeek
-      pendingSeek = 0
-      audio.addEventListener('loadedmetadata', () => (audio.currentTime = t), { once: true })
+    const t = pendingSeekFor(song.id)
+    pendingSeek = null
+    if (t) {
+      // Skip it if another song was opened before this one's metadata arrived;
+      // otherwise the listener would fire for that song instead.
+      audio.addEventListener('loadedmetadata', () => seq === loadSeq && (audio.currentTime = t), { once: true })
     }
     await audio.play()
     addRecent(song)
@@ -233,7 +242,7 @@ export function toggle() {
   if (loadedUrlFor === current.value.id && audio.src) {
     void audio.play().catch(() => load(player.index))
   } else {
-    pendingSeek = player.time > 1 ? player.time : 0
+    setPendingSeek(current.value.id, player.time > 1 ? player.time : 0)
     void load(player.index)
   }
 }
@@ -275,7 +284,7 @@ export function seek(t: number) {
   t = Math.max(0, Math.min(t, player.duration || t))
   player.time = t
   if (loadedUrlFor === current.value.id && audio.src) audio.currentTime = t
-  else pendingSeek = t
+  else setPendingSeek(current.value.id, t)
 }
 
 export function toggleShuffle() {
@@ -323,8 +332,9 @@ export async function restoreQueue() {
     const q = await api.storeGet<{ queue: MusicInfo[]; index: number; time: number }>('queue')
     if (q?.queue?.length) {
       player.queue = q.queue
-      pendingSeek = q.time || 0
-      await load(Math.min(Math.max(q.index, 0), q.queue.length - 1), false)
+      const i = Math.min(Math.max(q.index, 0), q.queue.length - 1)
+      setPendingSeek(q.queue[i].id, q.time || 0)
+      await load(i, false)
       player.time = q.time || 0
     }
   } catch (e) {
