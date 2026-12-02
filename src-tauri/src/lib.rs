@@ -189,9 +189,12 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![call, open_url])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app, event| {
-            if let tauri::RunEvent::Reopen { .. } = event {
-                show_main(app);
+        .run(|_app, _event| {
+            // Clicking the Dock icon brings the hidden window back (macOS only;
+            // elsewhere the tray menu's "显示主窗口" does).
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                show_main(_app);
             }
         });
 }
