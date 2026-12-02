@@ -4,15 +4,16 @@ import type { UserApiInfo, UserApiStatus } from '../lib/types'
 
 export const userApiState = reactive({
   list: [] as UserApiInfo[],
-  status: { activeId: null, status: 'none', message: null, sources: null, alert: null, logs: [] } as UserApiStatus,
+  status: { activeId: null, status: 'none', message: null, sources: null, alert: null, logs: [], scripts: [] } as UserApiStatus,
 })
 
 export const userApiLabel = computed(() => {
   const s = userApiState.status
   const name = userApiState.list.find(a => a.id === s.activeId)?.name
+  const standby = (s.scripts ?? []).filter(x => x.id !== s.activeId && x.status === 'ok').length
   switch (s.status) {
     case 'ok':
-      return `自定义源「${name ?? ''}」可用`
+      return standby ? `自定义源「${name ?? ''}」可用，${standby} 个备用` : `自定义源「${name ?? ''}」可用`
     case 'loading':
       return '自定义源加载中'
     case 'error':

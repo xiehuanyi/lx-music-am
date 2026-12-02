@@ -44,6 +44,30 @@ fn main() {
                         .with_header(Header::from_bytes("Cache-Control", "max-age=604800").unwrap()),
                     Err(e) => Response::from_string(e.to_string()).with_status_code(502),
                 }
+            } else if let Some(q) = url.strip_prefix("/audio?") {
+                let key = q
+                    .split('&')
+                    .find_map(|kv| kv.split_once('=').filter(|(a, _)| *a == "k").map(|(_, v)| v.to_string()))
+                    .and_then(|v| lx_core::urlencoding::decode(&v).ok().map(|s| s.into_owned()))
+                    .unwrap_or_default();
+                let range = req.headers().iter().find(|h| h.field.equiv("Range")).map(|h| h.value.as_str().to_string());
+                let head = *req.method() == Method::Head;
+                match handle.block_on(svc.audio_http(&key, range.as_deref(), head)) {
+                    Ok(body) => {
+                        let cl = if head { body.end.saturating_sub(body.start).saturating_add(1) } else { body.bytes.len() as u64 };
+                        let mut r = Response::from_data(body.bytes)
+                            .with_status_code(body.status)
+                            .with_header(Header::from_bytes("Content-Type", body.mime.as_bytes()).unwrap())
+                            .with_header(Header::from_bytes("Accept-Ranges", "bytes").unwrap())
+                            .with_header(Header::from_bytes("Content-Length", cl.to_string().as_bytes()).unwrap());
+                        if body.status == 206 {
+                            let cr = format!("bytes {}-{}/{}", body.start, body.end, body.total);
+                            r = r.with_header(Header::from_bytes("Content-Range", cr.as_bytes()).unwrap());
+                        }
+                        r
+                    }
+                    Err(_) => Response::from_string("not cached").with_status_code(404),
+                }
             } else if url == "/call" && *req.method() == Method::Post {
                 let mut body = String::new();
                 let _ = req.as_reader().read_to_string(&mut body);

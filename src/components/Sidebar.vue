@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, nativeLights, platform } from '../lib/api'
+import { nativeLights, platform } from '../lib/api'
+import { tipSearchAll } from '../lib/aggregate'
 import { debounce } from '../lib/format'
 import { createPlaylist, library } from '../stores/library'
 import { settings, pushHistory } from '../stores/settings'
@@ -22,7 +23,7 @@ const showLights = !nativeLights && platform !== 'windows'
 const loadTips = debounce(async (text: string) => {
   if (!text.trim()) return (tips.value = [])
   try {
-    const list = await api.tipSearch(settings.source, text)
+    const list = await tipSearchAll(text)
     if (q.value === text) tips.value = list.slice(0, 8)
   } catch {
     tips.value = []

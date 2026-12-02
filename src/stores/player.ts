@@ -1,5 +1,6 @@
 import { computed, reactive, watch } from 'vue'
-import { api, img } from '../lib/api'
+import { api, img, isTauri, playSrc } from '../lib/api'
+import { byPlayable, notePlayable, pickAlts, searchAll } from '../lib/aggregate'
 import { buildLyric, type LyricLine } from '../lib/lyric'
 import { debounce, parseInterval } from '../lib/format'
 import type { MusicInfo, Quality } from '../lib/types'
@@ -19,6 +20,8 @@ export const player = reactive({
   duration: 0,
   buffered: 0,
   quality: null as Quality | null,
+  via: '' as string,
+  fallback: false,
   cover: '' as string, // raw (unproxied) large cover URL
   lyric: { lines: [] as LyricLine[], hasWords: false, credits: [] as string[], loading: false, error: '' },
   error: '',
@@ -45,6 +48,36 @@ const setPendingSeek = (id: string, t: number) => (pendingSeek = t > 0 ? { id, t
 const pendingSeekFor = (id: string) => (pendingSeek?.id === id ? pendingSeek.t : 0)
 let loadedUrlFor = ''
 let refetchedFor = ''
+let cacheKeyFor = ''
+let skipCacheFor = ''
+/**
+ * Which copy of the current song plays: after a failure, the same song from
+ * another platform (`song.alts`). The next one is chosen by what has played
+ * here lately, so after a region-blocked platform fails its other copies wait.
+ */
+let alt = { for: '', pick: null as MusicInfo | null, tried: new Set<string>(), searched: false }
+function altOf(song: MusicInfo) {
+  if (alt.for !== song.id) alt = { for: song.id, pick: null, tried: new Set([song.id]), searched: false }
+  return alt
+}
+/** Moves to the untried copy most likely to play; false when none is left. */
+function nextAlt(song: MusicInfo): boolean {
+  const a = altOf(song)
+  const next = byPlayable((song.alts ?? []).filter(x => !a.tried.has(x.id)))[0]
+  if (!next) return false
+  a.tried.add(next.id)
+  a.pick = next
+  return true
+}
+/** Like `nextAlt`, searching every platform once when the known copies run out. */
+async function switchCopy(song: MusicInfo): Promise<boolean> {
+  if (nextAlt(song)) return true
+  const a = altOf(song)
+  if (a.searched) return false
+  a.searched = true
+  await ensureAlts(song)
+  return alt === a && nextAlt(song)
+}
 const history: number[] = []
 
 audio.volume = settings.volume
@@ -62,6 +95,7 @@ audio.addEventListener('playing', () => {
   player.loading = false
   fails = 0
   refetchedFor = ''
+  skipCacheFor = ''
 })
 audio.addEventListener('pause', () => (player.playing = false))
 audio.addEventListener('waiting', () => (player.loading = true))
@@ -84,19 +118,53 @@ audio.addEventListener('error', () => {
       : code === 2
         ? '网络错误'
         : '无法播放'
-  // A long pause can outlive a signed URL: refetch once at the same position.
-  // `refetchedFor` stops a loop when the fresh link fails as well.
-  if (player.time > 1 && loadedUrlFor === current.value.id && refetchedFor !== current.value.id) {
-    refetchedFor = current.value.id
+  const song = current.value
+  // A cached file that will not play: drop it and stream the song instead.
+  if (cacheKeyFor) {
+    void api.audioCacheDrop(cacheKeyFor)
+    cacheKeyFor = ''
+    skipCacheFor = song.id
     loadedUrlFor = ''
-    setPendingSeek(current.value.id, player.time)
+    setPendingSeek(song.id, player.time > 1 ? player.time : 0)
     void load(player.index, true)
     return
   }
-  fail(`「${current.value.name}」${why}`)
+  // A long pause can outlive a signed URL: refetch once at the same position.
+  // `refetchedFor` stops a loop when the fresh link fails as well.
+  if (player.time > 1 && loadedUrlFor === song.id && refetchedFor !== song.id) {
+    refetchedFor = song.id
+    loadedUrlFor = ''
+    setPendingSeek(song.id, player.time)
+    void load(player.index, true)
+    return
+  }
+  // Then the same song on another platform, if one turns up.
+  loadedUrlFor = ''
+  const seq = loadSeq
+  void switchCopy(song).then(ok => {
+    // The user may have moved on while a search ran.
+    if (seq !== loadSeq || current.value?.id !== song.id) return
+    if (!ok) return fail(`「${song.name}」${why}`)
+    setPendingSeek(song.id, player.time > 1 ? player.time : 0)
+    void load(player.index, true)
+  })
 })
 
+async function ensureAlts(song: MusicInfo): Promise<void> {
+  try {
+    const r = await searchAll(`${song.name} ${song.singer}`.trim(), 1, 20)
+    // Search results are merged per song: the other platforms' copies sit in `alts`.
+    const known = new Set((song.alts ?? []).map(a => a.id))
+    const found = r.list.flatMap(s => [s, ...(s.alts ?? [])]).filter(s => !known.has(s.id))
+    song.alts = [...(song.alts ?? []), ...pickAlts(song, found)]
+  } catch {
+    /* keep playing what we have */
+  }
+}
+
 function fail(msg: string) {
+  // Every copy failed: start from the song itself if it is tried again later.
+  alt.for = ''
   player.loading = false
   player.playing = false
   player.error = msg
@@ -147,6 +215,8 @@ async function load(index: number, autoplay = true) {
     player.duration = parseInterval(song.interval)
     player.buffered = 0
     player.cover = song.meta.picUrl || ''
+    player.via = ''
+    player.fallback = false
     void loadCover(song, seq)
     void loadLyric(song, seq)
   }
@@ -155,11 +225,31 @@ async function load(index: number, autoplay = true) {
   player.loading = true
   audio.pause()
   try {
-    const { url, quality } = await api.musicUrl(song, settings.quality)
+    const pick = altOf(song).pick ?? song
+    const hit = skipCacheFor === song.id ? null : await api.audioCached(pick.id, settings.quality).catch(() => null)
     if (seq !== loadSeq) return
-    player.quality = quality
+    let src = hit ? await playSrc(hit) : null
+    if (hit && src) {
+      cacheKeyFor = hit.key
+      player.quality = hit.quality
+      player.via = hit.via ?? ''
+      player.fallback = false
+    } else {
+      cacheKeyFor = ''
+      // Streams straight from the source; the backend caches a copy meanwhile.
+      const got = await api.musicUrl(pick, settings.quality).catch(e => {
+        notePlayable(pick.source, false)
+        throw e
+      })
+      notePlayable(pick.source, true)
+      if (seq !== loadSeq) return
+      player.quality = got.quality
+      player.via = got.via ?? ''
+      player.fallback = Boolean(got.fallback)
+      src = got.url
+    }
     loadedUrlFor = song.id
-    audio.src = url
+    audio.src = src
     const t = pendingSeekFor(song.id)
     pendingSeek = null
     if (t) {
@@ -181,8 +271,24 @@ async function load(index: number, autoplay = true) {
     // Chinese and auto-skips; failing here too showed WebKit's English "The
     // operation is not supported." and skipped two songs at once.
     if (name === 'NotSupportedError') return
-    fail(msg)
+    const ok = await switchCopy(song)
+    if (seq !== loadSeq) return
+    if (!ok) return fail(msg)
+    setPendingSeek(song.id, player.time > 1 ? player.time : 0)
+    void load(player.index, true)
   }
+}
+
+/** Menu-bar / tray actions while the window is hidden. */
+export function bindTray() {
+  if (!isTauri) return
+  void import('@tauri-apps/api/event').then(({ listen }) => {
+    void listen<string>('tray', e => {
+      if (e.payload === 'play-pause') toggle()
+      else if (e.payload === 'next') next()
+      else if (e.payload === 'prev') prev()
+    })
+  })
 }
 
 export function playList(list: MusicInfo[], start = 0) {

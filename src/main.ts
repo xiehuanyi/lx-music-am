@@ -6,7 +6,7 @@ import { router } from './router'
 import { nativeLights, platform } from './lib/api'
 import { applyTheme, loadSettings } from './stores/settings'
 import { loadLibrary } from './stores/library'
-import { restoreQueue } from './stores/player'
+import { bindTray, restoreQueue } from './stores/player'
 import { refreshUserApi } from './stores/userapi'
 
 applyTheme()
@@ -22,4 +22,5 @@ Promise.allSettled([loadSettings(), loadLibrary()]).then(() => {
   createApp(App).use(router).mount('#app')
   void restoreQueue()
   void refreshUserApi()
+  bindTray()
 })

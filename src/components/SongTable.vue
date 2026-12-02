@@ -74,7 +74,7 @@ function menu(e: MouseEvent, s: MusicInfo) {
       <div class="c-name">
         <span v-if="numbered && covers" class="rank">{{ i + 1 }}</span>
         <span class="ellipsis name" :title="s.name">{{ s.name }}</span>
-        <span v-if="showSource" class="src">{{ SOURCE_NAMES[s.source] }}</span>
+        <span v-if="showSource" class="src" :title="SOURCE_NAMES[s.source]">{{ SOURCE_NAMES[s.source] }}</span>
       </div>
       <div class="ellipsis sub" :title="s.singer">{{ s.singer }}</div>
       <div v-if="album" class="ellipsis sub" :title="s.meta.albumName">{{ s.meta.albumName }}</div>

@@ -16,6 +16,7 @@ lx-userapi.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+tiny_http = "0.12"
 base64.workspace = true
 flate2.workspace = true
 md-5.workspace = true

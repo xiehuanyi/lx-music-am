@@ -1,30 +1,25 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, cached } from '../lib/api'
-import type { MusicInfo, Source } from '../lib/types'
-import { SOURCES, SOURCE_NAMES } from '../lib/types'
+import { cached } from '../lib/api'
+import { hotSearchAll, searchAll, songKey } from '../lib/aggregate'
+import type { MusicInfo } from '../lib/types'
 import { pushHistory, settings } from '../stores/settings'
 import { playList, shufflePlay } from '../stores/player'
-import Segmented from '../components/Segmented.vue'
 import SongTable from '../components/SongTable.vue'
 import Icon from '../components/Icon.vue'
 
 const route = useRoute()
 const router = useRouter()
 const q = computed(() => String(route.query.q ?? '').trim())
-const source = ref<Source>((route.query.source as Source) || settings.source)
 const songs = ref<MusicInfo[]>([])
 const page = ref(0)
 const allPage = ref(1)
-const total = ref(0)
 const loading = ref(false)
 const error = ref('')
 const hot = ref<string[]>([])
 const sentinel = ref<HTMLElement>()
 let seq = 0
-
-const options = SOURCES.map(s => ({ value: s, label: SOURCE_NAMES[s] }))
 
 async function more(reset = false) {
   if (!q.value) return
@@ -40,13 +35,14 @@ async function more(reset = false) {
   const my = seq
   loading.value = true
   try {
-    const r = await api.search(source.value, q.value, page.value + 1, 30)
+    const r = await searchAll(q.value, page.value + 1, 30)
     if (my !== seq) return
-    const have = new Set(songs.value.map(s => s.id))
-    songs.value.push(...r.list.filter(s => !have.has(s.id)))
+    const have = new Set(songs.value.map(songKey))
+    const added = r.list.filter(s => !have.has(songKey(s)))
+    songs.value.push(...added)
     page.value++
     allPage.value = r.allPage || 1
-    total.value = r.total
+    if (!added.length) allPage.value = page.value
   } catch (e) {
     if (my === seq) error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -54,21 +50,14 @@ async function more(reset = false) {
   }
 }
 
-watch([q, source], () => {
+watch(q, () => {
   if (q.value) pushHistory(q.value)
   void more(true)
 }, { immediate: true })
-watch(source, s => router.replace({ query: { ...route.query, source: s } }))
-watch(
-  () => settings.source,
-  async s => {
-    hot.value = await cached(`hot:${s}`, () => api.hotSearch(s)).catch(() => [])
-  },
-  { immediate: true },
-)
 
 let io: IntersectionObserver | undefined
 onMounted(() => {
+  cached('hot:all', hotSearchAll).then(h => (hot.value = h)).catch(() => {})
   io = new IntersectionObserver(es => es.some(e => e.isIntersecting) && more(), { rootMargin: '600px' })
   if (sentinel.value) io.observe(sentinel.value)
 })
@@ -87,11 +76,10 @@ const go = (t: string) => router.push({ path: '/search', query: { q: t } })
         </div>
       </div>
       <div class="bar">
-        <Segmented v-model="source" :options="options" />
-        <span v-if="total" class="count">{{ total.toLocaleString() }} 个结果</span>
+        <span v-if="songs.length" class="count">{{ songs.length.toLocaleString() }} 个结果</span>
       </div>
-      <SongTable v-if="songs.length" :songs="songs" />
-      <div v-else-if="!loading && !error" class="empty"><b>没有结果</b>换个关键词，或者换个平台试试。</div>
+      <SongTable v-if="songs.length" :songs="songs" show-source />
+      <div v-else-if="!loading && !error" class="empty"><b>没有结果</b>换个关键词试试。</div>
       <div v-if="error" class="empty"><b>搜索出错了</b>{{ error }}</div>
       <div ref="sentinel" class="foot">
         <span v-if="loading" class="spin" />
@@ -107,7 +95,7 @@ const go = (t: string) => router.push({ path: '/search', query: { q: t } })
           <button class="chip ghost" @click="settings.searchHistory = []">清除</button>
         </div>
       </div>
-      <h2 class="section-title">热门搜索 · {{ SOURCE_NAMES[settings.source] }}</h2>
+      <h2 class="section-title">热门搜索</h2>
       <div class="hot">
         <button v-for="(t, i) in hot.slice(0, 30)" :key="t" class="hot-item" @click="go(t)">
           <span class="rank" :class="{ top: i < 3 }">{{ i + 1 }}</span><span class="ellipsis">{{ t }}</span>
@@ -137,6 +125,7 @@ const go = (t: string) => router.push({ path: '/search', query: { q: t } })
   align-items: center;
   gap: 14px;
   margin-bottom: 14px;
+  min-height: 18px;
 }
 .count {
   color: var(--text-2);

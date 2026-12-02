@@ -59,6 +59,35 @@ export function img(url?: string | null, source?: string, px?: number): string {
   return (httpSchemes ? 'http://lximg.localhost/' : 'lximg://localhost/') + q
 }
 
+let localAudioBase: string | null | undefined
+
+async function audioHttpBase(): Promise<string | null> {
+  if (localAudioBase !== undefined) return localAudioBase
+  if (!isTauri) {
+    localAudioBase = BRIDGE
+    return localAudioBase
+  }
+  try {
+    localAudioBase = (await call<string | null>('audioLocalBase')) || null
+  } catch {
+    localAudioBase = null
+  }
+  return localAudioBase
+}
+
+/**
+ * Loopback URL for a cached song, or null to stream it from the network instead.
+ * `<audio>` in WKWebView cannot play custom schemes (`lxaudio://`), but plays
+ * http://127.0.0.1 fine; Windows/Linux can use the scheme if the loopback is down.
+ */
+export async function playSrc(hit: { key: string }): Promise<string | null> {
+  const q = '?k=' + encodeURIComponent(hit.key)
+  const base = await audioHttpBase()
+  if (base) return `${base.replace(/\/$/, '')}/audio${q}`
+  if (isTauri && platform !== 'mac') return (httpSchemes ? 'http://lxaudio.localhost/' : 'lxaudio://localhost/') + q
+  return null
+}
+
 export const api = {
   search: (source: Source, keyword: string, page = 1, limit = 30) => call<SearchResult>('search', { source, keyword, page, limit }),
   tipSearch: (source: Source, keyword: string) => call<string[]>('tipSearch', { source, keyword }),
@@ -72,7 +101,16 @@ export const api = {
   songlistTags: (source: Source) => call<TagsResult>('songlistTags', { source }),
   songlistList: (source: Source, sortId: string, tagId: string, page = 1) => call<SongListPage>('songlistList', { source, sortId, tagId, page }),
   songlistDetail: (source: Source, id: string, page = 1) => call<SongListDetail>('songlistDetail', { source, id, page }),
-  musicUrl: (info: MusicInfo, quality: Quality) => call<{ url: string; quality: Quality }>('musicUrl', { info, quality }),
+  musicUrl: (info: MusicInfo, quality: Quality) =>
+    call<{ url: string; quality: Quality; via?: string; fallback?: boolean }>('musicUrl', { info, quality }),
+  audioCached: (songId: string, quality: Quality) =>
+    call<{ key: string; path: string; quality: Quality; mime: string; via?: string | null } | null>('audioCached', { songId, quality }),
+  audioCacheSave: (songId: string, quality: Quality, url: string, via?: string) =>
+    call<{ key: string; path: string; quality: Quality; mime: string; via?: string | null } | null>('audioCacheSave', { songId, quality, url, via }),
+  audioCacheDrop: (key: string) => call<boolean>('audioCacheDrop', { key }),
+  audioCacheInfo: () => call<{ bytes: number; count: number; label: string }>('audioCacheInfo'),
+  audioCacheClear: () => call<boolean>('audioCacheClear'),
+  audioLocalBase: () => call<string | null>('audioLocalBase'),
   userApiList: () => call<UserApiInfo[]>('userApiList'),
   userApiStatus: () => call<UserApiStatus>('userApiStatus'),
   userApiImport: (script: string) => call<UserApiInfo>('userApiImport', { script }),

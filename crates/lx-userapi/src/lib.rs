@@ -172,6 +172,11 @@ impl UserApiRuntime {
 
     /// Resolves a playable URL, validated as in LX (`http(s)`, ≤ 2048 chars).
     pub async fn music_url(&self, info: &MusicInfo, quality: &str) -> Result<String> {
+        self.music_url_timed(info, quality, Duration::from_secs(30)).await
+    }
+
+    /// Same as [`Self::music_url`] with a caller-chosen timeout (failover uses a short one).
+    pub async fn music_url_timed(&self, info: &MusicInfo, quality: &str, timeout: Duration) -> Result<String> {
         let caps = self
             .init
             .sources
@@ -181,7 +186,7 @@ impl UserApiRuntime {
             bail!("当前自定义源不支持获取「{}」的播放链接", info.source);
         }
         let v = self
-            .request(&info.source, "musicUrl", serde_json::json!({ "type": quality, "musicInfo": info.to_old() }), Duration::from_secs(30))
+            .request(&info.source, "musicUrl", serde_json::json!({ "type": quality, "musicInfo": info.to_old() }), timeout)
             .await?;
         match v {
             Value::String(s) if s.len() <= 2048 && (s.starts_with("http://") || s.starts_with("https://")) => Ok(s),

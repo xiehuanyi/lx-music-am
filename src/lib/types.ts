@@ -29,6 +29,8 @@ export interface MusicInfo {
   source: Source
   interval: string | null
   meta: MusicMeta
+  /** Other platforms' copies of the same song, used if this one will not play. */
+  alts?: MusicInfo[]
 }
 
 export interface SearchResult { list: MusicInfo[]; allPage: number; total: number; limit: number; source: Source }
@@ -49,6 +51,13 @@ export interface SongListDetail {
 }
 
 export interface UserApiInfo { id: string; name: string; description: string; version: string; author: string; homepage: string }
+export interface ScriptStatus {
+  id: string
+  status: 'none' | 'ok' | 'error' | string
+  message: string | null
+  ok: number
+  fail: number
+}
 export interface UserApiStatus {
   activeId: string | null
   status: 'none' | 'loading' | 'ok' | 'error'
@@ -56,6 +65,7 @@ export interface UserApiStatus {
   sources: { sources: Partial<Record<Source | 'local', { type: string; actions: string[]; qualitys: Quality[] }>> } | null
   alert: { log: string; updateUrl?: string | null } | null
   logs: { level: string; message: string }[]
+  scripts: ScriptStatus[]
 }
 
 export interface UserList { id: string; name: string; createdAt: number; list: MusicInfo[] }

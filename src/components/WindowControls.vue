@@ -39,7 +39,7 @@ onBeforeUnmount(() => unlisten?.())
       <svg v-if="!maximized" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" /></svg>
       <svg v-else viewBox="0 0 10 10"><path d="M2.5 2.5V.5h7v7h-2" /><rect x="0.5" y="2.5" width="7" height="7" /></svg>
     </button>
-    <button class="close" title="关闭" @click="close">
+    <button class="close" title="关闭到托盘，后台继续播放" @click="close">
       <svg viewBox="0 0 10 10"><path d="m0 0 10 10M10 0 0 10" /></svg>
     </button>
   </div>

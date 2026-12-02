@@ -5,14 +5,14 @@ async function win() {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
   return getCurrentWindow()
 }
-const close = async () => isTauri && (await win()).close()
+const close = async () => isTauri && (await win()).close() // Rust intercepts: hide to menu bar, keep playing
 const minimize = async () => isTauri && (await win()).minimize()
 const zoom = async () => isTauri && (await win()).toggleMaximize()
 </script>
 
 <template>
   <div class="lights">
-    <button class="l close" title="关闭" @click="close">
+    <button class="l close" title="关闭到菜单栏，后台继续播放" @click="close">
       <svg viewBox="0 0 12 12"><path d="m3.6 3.6 4.8 4.8m0-4.8L3.6 8.4" /></svg>
     </button>
     <button class="l min" title="最小化" @click="minimize">

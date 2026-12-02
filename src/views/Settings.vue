@@ -11,10 +11,24 @@ import Segmented from '../components/Segmented.vue'
 
 const url = ref('')
 const busy = ref(false)
+const cacheInfo = ref({ bytes: 0, count: 0, label: '0B' })
 const fileInput = ref<HTMLInputElement>()
 const showLogs = ref(false)
 const st = computed(() => userApiState.status)
 const caps = computed(() => st.value.sources?.sources ?? {})
+const scriptById = computed(() => Object.fromEntries((st.value.scripts ?? []).map(s => [s.id, s])))
+
+function rateText(id: string) {
+  const s = scriptById.value[id]
+  if (!s || s.ok + s.fail === 0) return ''
+  return `${Math.round((100 * s.ok) / (s.ok + s.fail))}% · ${s.ok}/${s.ok + s.fail}`
+}
+function rowStatus(id: string) {
+  return scriptById.value[id]?.status ?? 'none'
+}
+function rowMessage(id: string) {
+  return scriptById.value[id]?.message ?? ''
+}
 
 const themeOpts = [
   { value: 'auto' as const, label: '自动' },
@@ -78,7 +92,23 @@ async function openLink(link: string) {
     toast(err instanceof Error ? err.message : String(err), 'error', 4000)
   }
 }
-onMounted(refreshUserApi)
+async function refreshCache() {
+  try {
+    cacheInfo.value = await api.audioCacheInfo()
+  } catch {
+    /* ignore */
+  }
+}
+async function clearCache() {
+  if (!(await confirmDialog('清除已缓存的音频？下次播放会重新下载。', { okLabel: '清除' }))) return
+  await api.audioCacheClear()
+  await refreshCache()
+  toast('已清除音频缓存')
+}
+onMounted(() => {
+  void refreshUserApi()
+  void refreshCache()
+})
 </script>
 
 <template>
@@ -87,7 +117,7 @@ onMounted(refreshUserApi)
 
     <h2 class="group-title">自定义源</h2>
     <p class="hint">
-      本应用不提供任何音乐资源，播放链接由你导入的洛雪音乐（LX Music）自定义源脚本提供。脚本在 Rust 内置的 QuickJS 沙盒里运行，只能通过受控的网络请求访问外部。
+      本应用不提供任何音乐资源，播放链接由你导入的洛雪音乐（LX Music）自定义源脚本提供。脚本在 Rust 内置的 QuickJS 沙盒里运行，只能通过受控的网络请求访问外部。导入多个源后，播放先问首选源；拿不到能用的链接时，同时问其余的源，用最先给出能播放链接的那个。都不行时，再换别的平台上的同一首歌。
     </p>
     <div class="card">
       <div v-if="!userApiState.list.length" class="row muted">还没有导入自定义源</div>
@@ -99,13 +129,17 @@ onMounted(refreshUserApi)
           <div class="api-name">
             {{ a.name }} <span v-if="a.version" class="ver">v{{ a.version }}</span>
             <span v-if="st.activeId === a.id" class="status" :class="st.status">
-              {{ st.status === 'ok' ? '正常' : st.status === 'loading' ? '加载中' : st.status === 'error' ? '出错' : '' }}
+              {{ st.status === 'ok' ? '首选' : st.status === 'loading' ? '加载中' : st.status === 'error' ? '出错' : '' }}
             </span>
+            <span v-else-if="rowStatus(a.id) === 'ok'" class="status ok">备用</span>
+            <span v-else-if="rowStatus(a.id) === 'error'" class="status error">出错</span>
+            <span v-if="rateText(a.id)" class="ver">{{ rateText(a.id) }}</span>
           </div>
           <div class="api-desc">
             {{ a.description || '—' }}<template v-if="a.author"> · {{ a.author }}</template>
           </div>
           <div v-if="st.activeId === a.id && st.status === 'error'" class="api-err">{{ st.message }}</div>
+          <div v-else-if="st.activeId !== a.id && rowStatus(a.id) === 'error'" class="api-err">{{ rowMessage(a.id) }}</div>
           <div v-if="st.activeId === a.id && st.status === 'ok'" class="caps">
             <span v-for="s in SOURCES" :key="s" class="cap" :class="{ off: !caps[s] }">
               {{ SOURCE_NAMES[s] }}<template v-if="caps[s]"> · {{ caps[s]!.qualitys.join('/') }}</template>
@@ -147,10 +181,15 @@ onMounted(refreshUserApi)
         <input v-model="settings.autoSkip" type="checkbox" class="switch" />
       </div>
       <div class="row">
-        <span class="label">主页与搜索的默认平台</span>
+        <span class="label">主页、排行榜和歌单的默认平台</span>
         <select v-model="settings.source" class="select">
           <option v-for="s in SOURCES" :key="s" :value="s as Source">{{ SOURCE_NAMES[s] }}</option>
         </select>
+      </div>
+      <div class="row">
+        <span class="label">音频缓存<span class="muted"> · 听过的歌下次走本地，最多约 2 GB</span></span>
+        <span class="muted">{{ cacheInfo.count ? `${cacheInfo.label} · ${cacheInfo.count} 首` : '空' }}</span>
+        <button class="pill-btn small ghost" :disabled="!cacheInfo.count" @click="clearCache">清除</button>
       </div>
     </div>
 

@@ -78,7 +78,7 @@ function searchArtist() {
           <div class="times">
             <span>{{ fmtTime(shown) }}</span>
             <span class="badge">
-              {{ SOURCE_NAMES[current.source] }}<template v-if="player.quality"> · {{ QUALITY_NAMES[player.quality] }}</template>
+              {{ SOURCE_NAMES[current.source] }}<template v-if="player.quality"> · {{ QUALITY_NAMES[player.quality] }}</template><template v-if="player.fallback && player.via"> · {{ player.via }}</template>
             </span>
             <span>-{{ fmtTime(Math.max(0, player.duration - shown)) }}</span>
           </div>
