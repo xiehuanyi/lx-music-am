@@ -36,7 +36,8 @@ const history = computed(() => library.recent.filter(s => s.id !== current.value
       v-for="{ s, i } in upcoming"
       :key="s.id + i"
       class="item"
-      @dblclick="playSong(s)"
+      title="点击播放"
+      @click="playSong(s)"
       @contextmenu="songMenu($event, [s], { router })"
     >
       <Cover :src="s.meta.picUrl" :source="s.source" :px="96" :radius="5" class="c" />
@@ -44,11 +45,18 @@ const history = computed(() => library.recent.filter(s => s.id !== current.value
         <div class="n ellipsis">{{ s.name }}</div>
         <div class="a ellipsis">{{ s.singer }}</div>
       </div>
-      <button class="rm" title="移除" @click="removeFromQueue(i)"><Icon name="x" :size="12" :stroke="2.2" /></button>
+      <button class="rm" title="移除" @click.stop="removeFromQueue(i)"><Icon name="x" :size="12" :stroke="2.2" /></button>
     </div>
     <template v-if="history.length">
       <div class="head">最近播放</div>
-      <div v-for="s in history" :key="'h' + s.id" class="item past" @dblclick="playSong(s)">
+      <div
+        v-for="s in history"
+        :key="'h' + s.id"
+        class="item past"
+        title="点击播放"
+        @click="playSong(s)"
+        @contextmenu="songMenu($event, [s], { router })"
+      >
         <Cover :src="s.meta.picUrl" :source="s.source" :px="96" :radius="5" class="c" />
         <div class="txt">
           <div class="n ellipsis">{{ s.name }}</div>
