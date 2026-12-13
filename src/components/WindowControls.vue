@@ -32,15 +32,15 @@ onBeforeUnmount(() => unlisten?.())
 
 <template>
   <div class="wc" :class="{ light }">
-    <button title="最小化" @click="minimize">
-      <svg viewBox="0 0 10 10"><path d="M0 5h10" /></svg>
+    <button title="最小化" aria-label="最小化" @click="minimize">
+      <svg viewBox="0 0 10 10"><path d="M1 5h8" /></svg>
     </button>
-    <button :title="maximized ? '向下还原' : '最大化'" @click="toggle">
-      <svg v-if="!maximized" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" /></svg>
-      <svg v-else viewBox="0 0 10 10"><path d="M2.5 2.5V.5h7v7h-2" /><rect x="0.5" y="2.5" width="7" height="7" /></svg>
+    <button :title="maximized ? '向下还原' : '最大化'" :aria-label="maximized ? '向下还原' : '最大化'" @click="toggle">
+      <svg v-if="!maximized" viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" rx="0.4" /></svg>
+      <svg v-else viewBox="0 0 10 10"><path d="M2.8 2.8V1.2h6v6H7.2" /><rect x="1.2" y="2.8" width="6" height="6" rx="0.4" /></svg>
     </button>
-    <button class="close" title="关闭到托盘，后台继续播放" @click="close">
-      <svg viewBox="0 0 10 10"><path d="m0 0 10 10M10 0 0 10" /></svg>
+    <button class="close" title="关闭到托盘，后台继续播放" aria-label="关闭" @click="close">
+      <svg viewBox="0 0 10 10"><path d="m1 1 8 8M9 1 1 9" /></svg>
     </button>
   </div>
 </template>
@@ -55,28 +55,43 @@ button {
   height: 100%;
   display: grid;
   place-items: center;
-  color: var(--text);
-  transition: background 0.1s;
+  padding: 0;
+  color: var(--text-2);
+  transition: background 0.12s ease, color 0.12s ease;
 }
 button:hover {
   background: var(--fill);
+  color: var(--text);
+}
+button:active {
+  background: var(--fill-strong);
 }
 button.close:hover {
   background: #c42b1c;
   color: #fff;
 }
-.light button {
+button.close:active {
+  background: #b12718;
   color: #fff;
+}
+.light button {
+  color: rgba(255, 255, 255, 0.72);
 }
 .light button:hover {
   background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.light button.close:hover {
+  background: #c42b1c;
+  color: #fff;
 }
 svg {
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1;
-  shape-rendering: crispEdges;
+  stroke-width: 1.05;
+  stroke-linecap: square;
+  shape-rendering: geometricPrecision;
 }
 </style>

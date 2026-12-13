@@ -710,6 +710,59 @@ pub fn resize_pic(url: &str, px: u32) -> String {
     url.to_string()
 }
 
+/// Playlist search (LX `tx/songList.js` `search`). `page` starts at 1.
+pub async fn songlist_search(keyword: &str, page: u32, limit: u32) -> Result<SongListPage> {
+    let page = page.max(1);
+    let limit = if limit == 0 { 20 } else { limit };
+    let url = format!(
+        "http://c.y.qq.com/soso/fcgi-bin/client_music_search_songlist?page_no={}&num_per_page={limit}&format=json\
+         &query={}&remoteplace=txt.yqq.playlist&inCharset=utf8&outCharset=utf-8",
+        page - 1,
+        urlencoding::encode(keyword),
+    );
+    let mut last = anyhow!("tx playlist search failed");
+    for _ in 0..5 {
+        let body = match get_json(&url, &[("User-Agent", UA_IE9), ("Referer", "http://y.qq.com/portal/search.html")]).await {
+            Ok(body) => body,
+            Err(e) => {
+                last = e;
+                continue;
+            }
+        };
+        if body.get("code").and_then(Value::as_i64) != Some(0) {
+            last = anyhow!("tx playlist search: code {}", body.s("code"));
+            continue;
+        }
+        let data = &body["data"];
+        let list = data["list"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|v| {
+                        let id = v.s("dissid");
+                        (!id.is_empty()).then(|| SongListItem {
+                            id,
+                            name: decode_name(&v.s("dissname")),
+                            img: v.s("imgurl"),
+                            author: decode_name(&v["creator"].s("name")),
+                            play_count: format_play_count(v.u("listennum")),
+                            desc: Some(decode_name(&decode_name(&v.s("introduction"))).replace("<br>", "\n"))
+                                .filter(|d| !d.is_empty()),
+                            total: Some(v.u("song_count")).filter(|&t| t > 0),
+                            time: date_ymd(v.u("createtime") as i64),
+                            source: SOURCE.into(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let total = data.u("sum");
+        return Ok(SongListPage { list, total, page, limit, source: SOURCE.into() });
+    }
+    Err(last)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

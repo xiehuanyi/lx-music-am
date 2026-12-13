@@ -13,6 +13,8 @@ const TIME_RX = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g
 const OFFSET_RX = /\[offset:\s*([+-]?\d+)\]/i
 // "Role: name" lines (作词：…, 录音工程：…, OP: …). Short label, then a colon.
 const CREDIT_RX = /^[\p{L}\p{N} .&/·'’()（）_-]{1,16}\s*[：:]\s*\S/u
+// Section markers some providers ship as timed lines: [verse], [chorus 2], [副歌]…
+const SECTION_RX = /^\[(?:intro|verse|pre-?chorus|chorus|bridge|outro|interlude|hook|refrain|solo|instrumental|main|ending|前奏|主歌|导歌|副歌|桥段|间奏|尾奏)(?:[ .:：-]?\d*)\]\s*$/i
 
 function toSec(m: string, s: string, f?: string): number {
   const frac = f ? Number(f) / 10 ** f.length : 0
@@ -36,6 +38,7 @@ export function parseLrc(text?: string | null): LyricLine[] {
     }
     if (!times.length) continue
     const content = raw.slice(last).trim()
+    if (SECTION_RX.test(content)) continue
     for (const t of times) out.push({ time: Math.max(0, t), text: content })
   }
   out.sort((a, b) => a.time - b.time)
@@ -77,8 +80,11 @@ export function buildLyric(info: LyricInfo | null | undefined): { lines: LyricLi
     if (!extra.length) return
     let j = 0
     for (const line of lines) {
-      while (j < extra.length && extra[j].time < line.time - 0.12) j++
-      if (j < extra.length && Math.abs(extra[j].time - line.time) <= 0.12 && extra[j].text && extra[j].text !== '//') {
+      // Providers mostly retime translations exactly, but a few ship them a bit
+      // off (e.g. 200–300 ms); pair with the nearest remaining line within a
+      // half-second window instead of dropping the translation.
+      while (j < extra.length && extra[j].time < line.time - 0.45) j++
+      if (j < extra.length && Math.abs(extra[j].time - line.time) <= 0.45 && extra[j].text && extra[j].text !== '//') {
         line[key] = extra[j].text
         j++
       }

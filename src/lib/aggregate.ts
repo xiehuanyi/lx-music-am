@@ -1,5 +1,5 @@
 import { api } from './api'
-import type { MusicInfo, SearchResult, SongSource, Source } from './types'
+import type { MusicInfo, SearchResult, SongListItem, SongSource, Source } from './types'
 import { SOURCES } from './types'
 import { parseInterval } from './format'
 import { userApiState } from '../stores/userapi'
@@ -164,6 +164,25 @@ export async function tipSearchAll(keyword: string): Promise<string[]> {
   const settled = await Promise.allSettled(SOURCES.map(s => api.tipSearch(s, keyword)))
   const lists = settled.filter((r): r is PromiseFulfilledResult<string[]> => r.status === 'fulfilled').map(r => r.value)
   return uniqueStrings(lists).slice(0, 8)
+}
+
+/** Playlist search across every platform, merged in source order. */
+export async function searchPlaylistsAll(
+  text: string,
+  page = 1,
+  limit = 20,
+): Promise<{ list: SongListItem[]; allPage: number; total: number }> {
+  const settled = await Promise.allSettled(SOURCES.map(s => api.songlistSearch(s, text, page, limit)))
+  const ok = settled.filter((r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof api.songlistSearch>>> => r.status === 'fulfilled').map(r => r.value)
+  if (!ok.length) {
+    const err = settled.find(r => r.status === 'rejected') as PromiseRejectedResult | undefined
+    throw err?.reason instanceof Error ? err.reason : new Error('搜索失败')
+  }
+  return {
+    list: ok.flatMap(r => r.list),
+    allPage: Math.max(1, ...ok.map(r => Math.ceil(r.total / (r.limit || limit)))),
+    total: Math.max(0, ...ok.map(r => r.total)),
+  }
 }
 
 export async function hotSearchAll(): Promise<string[]> {

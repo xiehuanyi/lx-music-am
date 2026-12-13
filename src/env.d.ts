@@ -5,3 +5,5 @@ declare module '*.vue' {
   export default component
 }
 declare module '@fontsource-variable/inter'
+
+declare const __APP_VERSION__: string

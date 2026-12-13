@@ -30,9 +30,7 @@ import { ui } from '../stores/ui'
   font-size: 13px;
   font-weight: 500;
   color: var(--text);
-  background: color-mix(in srgb, var(--bg-elev) 86%, transparent);
-  backdrop-filter: blur(24px) saturate(1.8);
-  -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  background: var(--bg-elev);
   box-shadow: var(--shadow-pop);
 }
 .toast.error {

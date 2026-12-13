@@ -20,10 +20,33 @@ export async function loadLibrary() {
   try {
     const saved = await api.storeGet<Library>('library')
     if (saved) Object.assign(library, saved)
+    mergeDuplicatePlaylists()
   } catch (e) {
     console.warn('library', e)
   }
   loaded = true
+}
+
+/// Earlier builds pushed a fresh playlist on every 收藏 click, so identical names
+/// may have piled up in existing data. Fold them into the first copy once, on
+/// load, keeping the union of their songs in order.
+function mergeDuplicatePlaylists() {
+  const merged: UserList[] = []
+  for (const list of library.playlists) {
+    const first = merged.find(l => l.name === list.name)
+    if (!first) {
+      merged.push(list)
+      continue
+    }
+    const seen = new Set(first.list.map(s => s.id))
+    for (const song of list.list) {
+      if (!seen.has(song.id)) {
+        seen.add(song.id)
+        first.list.push(song)
+      }
+    }
+  }
+  if (merged.length !== library.playlists.length) library.playlists = merged
 }
 const save = debounce(() => {
   if (loaded) api.storeSet('library', library).catch(() => {})
@@ -51,8 +74,15 @@ export function addRecent(song: MusicInfo) {
   library.recent = [song, ...library.recent.filter(s => s.id !== song.id)].slice(0, 200)
 }
 
-export function createPlaylist(name: string, songs: MusicInfo[] = []): UserList {
-  const l: UserList = { id: 'ul_' + uid(), name: name.trim() || '新建播放列表', createdAt: Date.now(), list: [] }
+export function createPlaylist(name: string, songs: MusicInfo[] = [], origin?: UserList['origin']): UserList {
+  const trimmed = name.trim() || '新建歌单'
+  const existing = library.playlists.find(p => p.name === trimmed)
+  if (existing) {
+    addToList(existing.id, songs)
+    if (origin) existing.origin = origin
+    return existing
+  }
+  const l: UserList = { id: 'ul_' + uid(), name: trimmed, createdAt: Date.now(), list: [], origin }
   library.playlists.push(l)
   addToList(l.id, songs)
   return library.playlists[library.playlists.length - 1]
@@ -86,4 +116,21 @@ export function deletePlaylist(id: string) {
 export function renamePlaylist(id: string, name: string) {
   const l = findList(id)
   if (l && name.trim()) l.name = name.trim()
+}
+
+/** Reorders a song inside a list; `to` is the insertion slot (0..length). */
+export function moveInList(id: string, from: number, to: number) {
+  const l = findList(id)
+  if (!l || from === to) return
+  if (from < 0 || from >= l.list.length) return
+  const [song] = l.list.splice(from, 1)
+  l.list.splice(to > from ? to - 1 : to, 0, song)
+}
+
+/** Reorders the playlist column; `to` is the insertion slot (0..length). */
+export function movePlaylist(from: number, to: number) {
+  const arr = library.playlists
+  if (from === to || from < 0 || from >= arr.length) return
+  const [list] = arr.splice(from, 1)
+  arr.splice(to > from ? to - 1 : to, 0, list)
 }

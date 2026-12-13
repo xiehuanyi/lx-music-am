@@ -768,6 +768,45 @@ pub fn resize_pic(url: &str, px: u32) -> String {
     PIC_SUFFIX_SIZE.replace(&url, format!("${{1}}{size}${{2}}").as_str()).into_owned()
 }
 
+/// Playlist search (`ft=playlist`, LX `kw/songList.js` `search`). `page` starts at 1.
+pub async fn songlist_search(keyword: &str, page: u32, limit: u32) -> Result<SongListPage> {
+    let page = page.max(1);
+    let limit = if limit == 0 { 20 } else { limit };
+    let url = format!(
+        "http://search.kuwo.cn/r.s?client=kt&all={}&pn={}&rn={limit}&rformat=json&encoding=utf8&ft=playlist",
+        url_encode(keyword),
+        page - 1,
+    );
+    let text = retry(|| async { get_text(&url, &[("User-Agent", "Mozilla/5.0")]).await })
+        .await
+        .context("kw playlist search")?;
+    let body = parse_json_loose(&obj_str_to_json(&text)).context("kw playlist search: bad payload")?;
+    let list = body["abslist"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|v| {
+                    let id = v.s("playlistid");
+                    (!id.is_empty()).then(|| SongListItem {
+                        id,
+                        name: decode_name(&v.s("name")),
+                        img: opt_pic(&v.s("pic")).unwrap_or_default(),
+                        author: decode_name(&v.s("nickname")),
+                        play_count: format_play_count(v.u("playcnt")),
+                        desc: Some(decode_name(&v.s("intro")).replace("&nbsp;", " ")).filter(|d| !d.is_empty()),
+                        total: Some(v.u("songnum")).filter(|&t| t > 0),
+                        time: None,
+                        source: SOURCE.into(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let total = body.u("TOTAL");
+    Ok(SongListPage { list, total, page, limit, source: SOURCE.into() })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

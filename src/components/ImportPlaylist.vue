@@ -24,6 +24,8 @@ watch(detected, s => s && (source.value = s))
 let seq = 0
 function close() {
   seq++
+  busy.value = false
+  progress.value = ''
   ui.importList = false
 }
 
@@ -64,6 +66,12 @@ watch(
   () => ui.importList,
   async open => {
     if (!open) return
+    // A successful import closes the dialog and bumps `seq`, which makes the
+    // previous run's `finally` skip its cleanup — reset the states here so the
+    // next import starts fresh instead of sticking on the old progress text.
+    seq++
+    busy.value = false
+    progress.value = ''
     text.value = ''
     error.value = ''
     await nextTick()
@@ -79,7 +87,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
     <div v-if="ui.importList" class="overlay" @mousedown.self="close">
       <div class="dialog" role="dialog" aria-modal="true" aria-label="导入歌单">
         <h2>导入歌单</h2>
-        <p class="hint">粘贴网易云、QQ音乐、酷我、咪咕或酷狗的歌单链接（或 App 里「分享」复制的整段文字），会存成你的播放列表。</p>
+        <p class="hint">粘贴网易云、QQ音乐、酷我、咪咕或酷狗的歌单链接（或 App 里「分享」复制的整段文字），会存成你的歌单。</p>
         <textarea
           ref="input"
           v-model="text"
@@ -116,9 +124,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
   width: min(460px, calc(100vw - 32px));
   padding: 20px;
   border-radius: 14px;
-  background: color-mix(in srgb, var(--bg-elev) 94%, transparent);
-  backdrop-filter: blur(30px) saturate(1.8);
-  -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  background: var(--bg-elev);
   box-shadow: var(--shadow-pop);
 }
 h2 {

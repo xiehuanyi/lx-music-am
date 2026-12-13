@@ -1,6 +1,6 @@
 import { reactive, watch } from 'vue'
 import { api } from '../lib/api'
-import type { Quality, Source } from '../lib/types'
+import type { DownloadFileName, Quality, Source } from '../lib/types'
 import { debounce } from '../lib/format'
 
 export interface Settings {
@@ -12,10 +12,31 @@ export interface Settings {
   showRoma: boolean
   lyricBlur: boolean
   animatedBackground: boolean
+  /** 低性能模式：关闭模糊/动画，播放页使用静态封面背景。 */
+  perfMode: boolean
   volume: number
   shuffle: boolean
   repeat: 'off' | 'all' | 'one'
   searchHistory: string[]
+  downloadPath: string
+  downloadFileName: DownloadFileName
+  downloadQuality: Quality
+  downloadParallel: number
+  downloadSkipExisting: boolean
+  downloadOtherSource: boolean
+  downloadSaveLyric: boolean
+  downloadEmbedPic: boolean
+  downloadEmbedLyric: boolean
+  showLyricPanel: boolean
+  showSourceSwitch: boolean
+  /** Last platform picked in the source switch, shared by Home and Search. */
+  lastSource: Source | 'all'
+  navBrowse: boolean
+  navCharts: boolean
+  navBili: boolean
+  navDownloads: boolean
+  navPlaylists: boolean
+  windowControls: 'right' | 'left'
 }
 
 export const settings = reactive<Settings>({
@@ -27,10 +48,29 @@ export const settings = reactive<Settings>({
   showRoma: false,
   lyricBlur: true,
   animatedBackground: true,
+  perfMode: false,
   volume: 0.8,
   shuffle: false,
   repeat: 'all',
   searchHistory: [],
+  downloadPath: '',
+  downloadFileName: 'name-singer',
+  downloadQuality: '320k',
+  downloadParallel: 2,
+  downloadSkipExisting: true,
+  downloadOtherSource: true,
+  downloadSaveLyric: true,
+  downloadEmbedPic: true,
+  downloadEmbedLyric: true,
+  showLyricPanel: true,
+  showSourceSwitch: true,
+  lastSource: 'all',
+  navBrowse: true,
+  navCharts: true,
+  navBili: true,
+  navDownloads: true,
+  navPlaylists: true,
+  windowControls: 'right',
 })
 
 let loaded = false
@@ -57,6 +97,12 @@ export function applyTheme() {
 }
 media.addEventListener('change', applyTheme)
 watch(() => settings.theme, applyTheme)
+
+watch(
+  () => settings.perfMode,
+  v => document.documentElement.classList.toggle('perf', v),
+  { immediate: true },
+)
 
 export function pushHistory(q: string) {
   q = q.trim()

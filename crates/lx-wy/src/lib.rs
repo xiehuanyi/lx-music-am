@@ -162,6 +162,16 @@ async fn song_details(ids: &[String]) -> Result<Vec<MusicInfo>> {
 pub async fn search(keyword: &str, page: u32, limit: u32) -> Result<SearchResult> {
     let page = page.max(1);
     let limit = if limit == 0 { SEARCH_PAGE_MAX } else { limit.min(SEARCH_PAGE_MAX) };
+    // The eapi endpoint returns code 400 for anonymous clients since the server-side
+    // change (upstream LX has the same breakage), so fall back to the older weapi
+    // cloudsearch API, which still answers with `result.songs`.
+    if let Ok(r) = search_eapi(keyword, page, limit).await {
+        return Ok(r);
+    }
+    search_weapi(keyword, page, limit).await
+}
+
+async fn search_eapi(keyword: &str, page: u32, limit: u32) -> Result<SearchResult> {
     let data = json!({
         "keyword": keyword,
         "needCorrect": "1",
@@ -190,7 +200,36 @@ pub async fn search(keyword: &str, page: u32, limit: u32) -> Result<SearchResult
                 .collect()
         })
         .unwrap_or_default();
+    if list.is_empty() {
+        bail!("wy search(eapi): empty result");
+    }
     let total = body["data"].u("totalCount");
+    Ok(SearchResult { list, all_page: total.div_ceil(limit as u64) as u32, total, limit, source: SOURCE.into() })
+}
+
+async fn search_weapi(keyword: &str, page: u32, limit: u32) -> Result<SearchResult> {
+    let data = json!({
+        "s": keyword,
+        "type": 1,
+        "limit": limit,
+        "total": true,
+        "offset": limit * (page - 1),
+    });
+    let body = retry(3, || weapi_post("/cloudsearch/pc", &data)).await?;
+    let body = ok_body(body, "search")?;
+    let list: Vec<MusicInfo> = body["result"]["songs"]
+        .as_array()
+        .map(|songs| {
+            songs
+                .iter()
+                .filter_map(|song| to_music_info(song, song.get("privilege").filter(|p| p.is_object())))
+                .collect()
+        })
+        .unwrap_or_default();
+    if list.is_empty() {
+        bail!("wy search: no songs for {keyword}");
+    }
+    let total = body["result"].u("songCount");
     Ok(SearchResult { list, all_page: total.div_ceil(limit as u64) as u32, total, limit, source: SOURCE.into() })
 }
 
@@ -470,6 +509,40 @@ pub async fn songlist_detail(id: &str, page: u32) -> Result<SongListDetail> {
             play_count: format_play_count(pl.u("playCount")),
         },
     })
+}
+
+/// Playlist search (`type: 1000` of cloudsearch, LX `wy/songList.js`). `page` starts at 1.
+pub async fn songlist_search(keyword: &str, page: u32, limit: u32) -> Result<SongListPage> {
+    let page = page.max(1);
+    let limit = if limit == 0 { 20 } else { limit };
+    let data = json!({ "s": keyword, "type": 1000, "limit": limit, "total": page == 1, "offset": limit * (page - 1) });
+    let body = retry(3, || weapi_post("/cloudsearch/pc", &data)).await?;
+    let body = ok_body(body, "playlist search")?;
+    let result = &body["result"];
+    let list = result["playlists"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|p| {
+                    let id = p.s("id");
+                    (!id.is_empty()).then(|| SongListItem {
+                        id,
+                        name: p.s("name"),
+                        img: p.s("coverImgUrl"),
+                        author: p["creator"].s("nickname"),
+                        play_count: format_play_count(p.u("playCount")),
+                        desc: Some(p.s("description")).filter(|d| !d.is_empty()),
+                        total: Some(p.u("trackCount")).filter(|&t| t > 0),
+                        time: None,
+                        source: SOURCE.into(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let total = result.u("playlistCount");
+    Ok(SongListPage { list, total, page, limit, source: SOURCE.into() })
 }
 
 #[cfg(test)]

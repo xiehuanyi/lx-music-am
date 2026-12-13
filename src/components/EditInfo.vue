@@ -108,9 +108,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
   width: min(440px, calc(100vw - 32px));
   padding: 20px;
   border-radius: 14px;
-  background: color-mix(in srgb, var(--bg-elev) 94%, transparent);
-  backdrop-filter: blur(30px) saturate(1.8);
-  -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  background: var(--bg-elev);
   box-shadow: var(--shadow-pop);
 }
 header {

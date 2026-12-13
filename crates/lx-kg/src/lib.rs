@@ -10,7 +10,7 @@ mod songlist;
 
 use lx_core::http::{get_json, post_json, ValueExt};
 use lx_core::regex::Regex;
-use lx_core::util::{decode_name, format_play_time, join_singers, md5_hex, now_ms, size_format};
+use lx_core::util::{decode_name, format_play_count, format_play_time, join_singers, md5_hex, now_ms, size_format};
 use lx_core::*;
 use std::collections::HashSet;
 use std::future::Future;
@@ -519,6 +519,51 @@ pub fn resize_pic(url: &str, px: u32) -> String {
         return SIZE_SEG_RE.replace(url, format!("https://${{1}}{px}${{2}}")).into_owned();
     }
     url.to_string()
+}
+
+/// Playlist search (LX `kg/songList.js` `search`). `page` starts at 1.
+pub async fn songlist_search(keyword: &str, page: u32, limit: u32) -> Result<SongListPage> {
+    let page = page.max(1);
+    let limit = if limit == 0 { 20 } else { limit };
+    let url = format!(
+        "http://msearchretry.kugou.com/api/v3/search/special?keyword={}&page={page}&pagesize={limit}&showtype=10&filter=0&version=7910&sver=2",
+        urlencoding::encode(keyword),
+    );
+    let body = retry(3, || async {
+        let body = get_json(&url, &[("Referer", "https://www.kugou.com/")]).await?;
+        if body.get("errcode").and_then(Value::as_i64) != Some(0) {
+            bail!("kg playlist search: errcode {}", body.s("errcode"));
+        }
+        Ok(body)
+    })
+    .await
+    .context("kg playlist search")?;
+    let data = &body["data"];
+    let list = data["info"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|v| {
+                    let sid = v.s("specialid");
+                    let total_play = v.s("total_play_count");
+                    (!sid.is_empty()).then(|| SongListItem {
+                        id: format!("id_{sid}"),
+                        name: decode_name(&v.s("specialname")),
+                        img: cover(&v.s("imgurl")).unwrap_or_default(),
+                        author: decode_name(&v.s("nickname")),
+                        play_count: if total_play.is_empty() { format_play_count(v.u("playcount")) } else { total_play },
+                        desc: Some(decode_name(&v.s("intro"))).filter(|d| !d.is_empty()),
+                        total: Some(v.u("songcount")).filter(|&t| t > 0),
+                        time: None,
+                        source: SOURCE.into(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let total = data.u("total");
+    Ok(SongListPage { list, total, page, limit, source: SOURCE.into() })
 }
 
 #[cfg(test)]

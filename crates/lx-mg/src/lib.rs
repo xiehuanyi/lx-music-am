@@ -26,6 +26,7 @@ const H5_HEADERS: &[(&str, &str)] = &[("User-Agent", UA_IPHONE), ("Referer", "ht
 const IMG_HOST: &str = "https://d.musicapp.migu.cn";
 
 const SEARCH_URL: &str = "https://jadeite.migu.cn/music_search/v3/search/searchAll?isCorrect=0&isCopyright=1&searchSwitch=%7B%22song%22%3A1%2C%22album%22%3A0%2C%22singer%22%3A0%2C%22tagSong%22%3A1%2C%22mvSong%22%3A0%2C%22bestShow%22%3A1%2C%22songlist%22%3A0%2C%22lyricSong%22%3A0%7D&sort=0&sid=USS";
+const SONGLIST_SEARCH_URL: &str = "https://jadeite.migu.cn/music_search/v3/search/searchAll?isCorrect=1&isCopyright=1&searchSwitch=%7B%22song%22%3A0%2C%22album%22%3A0%2C%22singer%22%3A0%2C%22tagSong%22%3A0%2C%22mvSong%22%3A0%2C%22bestShow%22%3A0%2C%22songlist%22%3A1%2C%22lyricSong%22%3A0%7D&sort=0&sid=USS";
 const BOARD_LIMIT: u32 = 200;
 const LIST_LIMIT: u32 = 30;
 const SONG_LIMIT: u32 = 50;
@@ -589,6 +590,52 @@ pub fn resize_pic(url: &str, px: u32) -> String {
         Some(rest) if rest.contains("migu.cn") => format!("https://{rest}"),
         _ => url.to_string(),
     }
+}
+
+/// Playlist search (LX `mg/songList.js` `search`). `page` starts at 1.
+pub async fn songlist_search(keyword: &str, page: u32, limit: u32) -> Result<SongListPage> {
+    let page = page.max(1);
+    let limit = if limit == 0 { 20 } else { limit };
+    let url = format!(
+        "{SONGLIST_SEARCH_URL}&pageSize={limit}&text={}&pageNo={page}",
+        urlencoding::encode(keyword),
+    );
+    let time = now_ms().to_string();
+    let (sign, device_id) = signature(&time, keyword);
+    let hdrs = [
+        ("uiVersion", "A_music_3.6.1"),
+        ("deviceId", device_id),
+        ("timestamp", time.as_str()),
+        ("sign", sign.as_str()),
+        ("channel", "0146921"),
+        ("User-Agent", UA_ANDROID),
+    ];
+    let body = get_ok(&url, &hdrs).await.context("mg playlist search")?;
+    let data = body.get("songListResultData").context("mg playlist search: no songListResultData")?;
+    let list = data["result"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|it| {
+                    let id = it.s("id");
+                    (!id.is_empty()).then(|| SongListItem {
+                        id,
+                        name: it.s("name"),
+                        img: abs_img(&it.s("musicListPicUrl")).unwrap_or_default(),
+                        author: it.s("userName"),
+                        play_count: format_play_count(it.u("playNum")),
+                        desc: None,
+                        total: Some(it.u("musicNum")).filter(|&t| t > 0),
+                        time: None,
+                        source: SOURCE.into(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let total = data.u("totalCount");
+    Ok(SongListPage { list, total, page, limit, source: SOURCE.into() })
 }
 
 #[cfg(test)]

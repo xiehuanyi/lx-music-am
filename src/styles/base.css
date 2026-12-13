@@ -8,7 +8,7 @@
   --bg: #ffffff;
   --bg-elev: #ffffff;
   --sidebar: rgba(243, 242, 245, 0.92);
-  --toolbar: rgba(250, 250, 252, 0.86);
+  --toolbar: rgba(250, 250, 252, 0.95);
   --lcd: rgba(0, 0, 0, 0.035);
   --lcd-border: rgba(0, 0, 0, 0.07);
   --fill: rgba(0, 0, 0, 0.05);
@@ -43,7 +43,7 @@
   --bg: #1e1e20;
   --bg-elev: #2a2a2d;
   --sidebar: rgba(38, 38, 41, 0.94);
-  --toolbar: rgba(32, 32, 35, 0.86);
+  --toolbar: rgba(32, 32, 35, 0.93);
   --lcd: rgba(255, 255, 255, 0.05);
   --lcd-border: rgba(255, 255, 255, 0.08);
   --fill: rgba(255, 255, 255, 0.07);
@@ -284,4 +284,48 @@ img {
     animation-duration: 0.001ms !important;
     transition-duration: 0.001ms !important;
   }
+}
+
+/* 低性能模式：关闭装饰性动画与过渡，只保留歌词滚动这一必要位移。 */
+html.perf *,
+html.perf *::before,
+html.perf *::after {
+  animation: none !important;
+  transition: none !important;
+}
+html.perf .inner {
+  transition: transform 0.35s cubic-bezier(0.22, 0.61, 0.36, 1) !important;
+}
+html.perf .spin {
+  animation: spin 0.8s linear infinite !important;
+}
+html.perf .hero-bg {
+  filter: none !important;
+}
+
+/* Pointer-based row sorting (see src/lib/dragSort.ts) */
+body.drag-sorting {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* FLIP transition for the rows shifting around a dragged row. Kept in low
+   performance mode too: it is a transform-only animation on a few rows. */
+.drag-anim {
+  transition: transform 0.22s cubic-bezier(0.2, 0.7, 0.3, 1) !important;
+}
+html.perf .drag-anim {
+  transition: transform 0.22s cubic-bezier(0.2, 0.7, 0.3, 1) !important;
+}
+
+/* Soft blur/fade for panels and bars that appear or hide from settings. */
+.fade-blur-enter-active,
+.fade-blur-leave-active {
+  transition: opacity 0.24s ease, filter 0.24s ease, transform 0.24s ease;
+}
+.fade-blur-enter-from,
+.fade-blur-leave-to {
+  opacity: 0;
+  filter: blur(6px);
+  transform: translateY(-4px);
 }

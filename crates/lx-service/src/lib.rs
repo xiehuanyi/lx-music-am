@@ -2,6 +2,7 @@
 
 mod audiocache;
 mod bili;
+mod download;
 mod local;
 mod store;
 mod userapi;
@@ -27,8 +28,8 @@ const PRIMARY_TIMEOUT: Duration = Duration::from_secs(30);
 const FALLBACK_BUDGET: Duration = Duration::from_secs(20);
 
 struct Pick {
-    url: String,
-    quality: String,
+    pub(crate) url: String,
+    pub(crate) quality: String,
     /// The link answered with audio bytes (or was not checked).
     checked: bool,
 }
@@ -37,6 +38,7 @@ pub struct Service {
     pub data_dir: PathBuf,
     pub store: Store,
     pub userapis: UserApis,
+    download: Arc<download::Manager>,
     audio: Arc<AudioCache>,
     local: local::LocalLib,
     bili: bili::BiliDl,
@@ -86,6 +88,12 @@ fn to_json<T: serde::Serialize>(v: T) -> Result<Value> {
     Ok(serde_json::to_value(v)?)
 }
 
+/// A plain platform search, used by the download fallback that only has a title.
+async fn search_one(src: &str, name: &str, singer: &str) -> Result<lx_core::SearchResult> {
+    let kw = format!("{name} {singer}");
+    on_source!(src, search(&kw, 1u32, 10u32))
+}
+
 impl Service {
     pub fn new(data_dir: PathBuf) -> Result<Self> {
         std::fs::create_dir_all(&data_dir)?;
@@ -95,6 +103,7 @@ impl Service {
             bili: bili::BiliDl::new(),
             store,
             userapis: UserApis::new(data_dir.join("userapi"))?,
+            download: Arc::new(download::Manager::new()),
             audio: Arc::new(AudioCache::new(data_dir.join("cache").join("audio"))?),
             audio_port: Mutex::new(None),
             data_dir,
@@ -127,7 +136,7 @@ impl Service {
         Ok(port)
     }
 
-    pub async fn call(&self, cmd: &str, args: Value) -> Result<Value> {
+    pub async fn call(self: &Arc<Self>, cmd: &str, args: Value) -> Result<Value> {
         let src = || arg::<String>(&args, "source");
         match cmd {
             "sources" => Ok(json!(SOURCES)),
@@ -149,20 +158,7 @@ impl Service {
             }
             "lyric" => {
                 let info: MusicInfo = arg(&args, "info")?;
-                if info.source == "local" {
-                    let path = self.local.allowed(&info.meta.song_id)?;
-                    return to_json(local::lyric(&path));
-                }
-                if let Some(l) = self.lyric_cache.lock().unwrap().get(&info.id) {
-                    return to_json(l);
-                }
-                let l = on_source!(info.source.as_str(), lyric(&info))?;
-                let mut c = self.lyric_cache.lock().unwrap();
-                if c.len() > 300 {
-                    c.clear();
-                }
-                c.insert(info.id.clone(), l.clone());
-                to_json(l)
+                to_json(self.lyric_for(&info).await?)
             }
             "pic" => {
                 let info: MusicInfo = arg(&args, "info")?;
@@ -207,6 +203,13 @@ impl Service {
                 let id: String = arg(&args, "id")?;
                 let page = arg_or(&args, "page", 1u32).max(1);
                 to_json(on_source!(s.as_str(), songlist_detail(&id, page))?)
+            }
+            "songlistSearch" => {
+                let s = src()?;
+                let text: String = arg(&args, "text")?;
+                let page = arg_or(&args, "page", 1u32).max(1);
+                let limit = arg_or(&args, "limit", 20u32);
+                to_json(on_source!(s.as_str(), songlist_search(&text, page, limit))?)
             }
             "musicUrl" => {
                 let info: MusicInfo = arg(&args, "info")?;
@@ -310,6 +313,19 @@ impl Service {
                 let path: String = arg(&args, "path")?;
                 Ok(Value::String(self.local.token_for(&path)?))
             }
+            // Move local files to the recycle bin instead of unlinking them.
+            "localDelete" => {
+                let paths: Vec<String> = arg(&args, "paths")?;
+                let files = paths.iter().map(|p| self.local.allowed(p)).collect::<Result<Vec<_>>>()?;
+                tokio::task::spawn_blocking(move || -> Result<()> {
+                    for p in &files {
+                        trash::delete(p).map_err(|e| anyhow!("删除失败：{e}"))?;
+                    }
+                    Ok(())
+                })
+                .await??;
+                Ok(Value::Null)
+            }
             "biliFind" => {
                 let text: String = arg(&args, "text")?;
                 self.bili.find(&text).await
@@ -355,6 +371,43 @@ impl Service {
                 self.store.set(&key, &value)?;
                 Ok(Value::Bool(true))
             }
+            "localImport" => {
+                let paths: Vec<String> = arg(&args, "paths")?;
+                for raw in &paths {
+                    if std::path::Path::new(raw).is_dir() {
+                        if let Err(e) = self.local.add_dir(&self.store, raw) {
+                            eprintln!("import dir {raw}: {e:#}");
+                        }
+                    }
+                }
+                let known = self.local.dir_paths();
+                let root = local::music_root().join("导入");
+                // Loose files are copied into `导入`; make sure that folder is
+                // part of the local library so the copies show up under 本地音乐.
+                if paths.iter().any(|p| std::path::Path::new(p).is_file()) {
+                    let _ = std::fs::create_dir_all(&root);
+                    if let Err(e) = self.local.add_dir(&self.store, &root.to_string_lossy()) {
+                        eprintln!("import root {e:#}");
+                    }
+                }
+                let songs = tokio::task::spawn_blocking(move || local::import_files(&paths, &root, &known)).await?;
+                to_json(songs)
+            }
+            "downloadSongs" => {
+                let songs: Vec<MusicInfo> = arg(&args, "songs")?;
+                let opts: download::Options = arg_or(&args, "opts", download::Options::default());
+                let (enqueued, skipped) = self.download.enqueue(Arc::clone(self), songs, opts);
+                Ok(json!({ "enqueued": enqueued, "skipped": skipped }))
+            }
+            "downloadTasks" => to_json(self.download.list()),
+            "downloadClear" => to_json(self.download.clear()),
+            "downloadDefaultDir" => Ok(Value::String(download::default_dir().to_string_lossy().into_owned())),
+            "openPath" => {
+                let path: String = arg(&args, "path")?;
+                let reveal: bool = arg_or(&args, "reveal", false);
+                open_path(&path, reveal)?;
+                Ok(Value::Bool(true))
+            }
             other => bail!("unknown command: {other}"),
         }
     }
@@ -370,6 +423,12 @@ impl Service {
     /// The audio streams straight into `<audio>`; a copy goes into the cache in
     /// the background, so nothing waits on a full download.
     async fn music_url(&self, info: &MusicInfo, want: &str) -> Result<Value> {
+        let (id, p) = self.resolve(info, want).await?;
+        Ok(self.picked(&id, info, p))
+    }
+
+    /// The winning source and its link, without touching the audio cache.
+    pub(crate) async fn resolve(&self, info: &MusicInfo, want: &str) -> Result<(String, Pick)> {
         if info.source == "local" {
             bail!("本地歌曲不需要播放链接");
         }
@@ -382,7 +441,7 @@ impl Service {
         };
         let check = !rest.is_empty();
         let (spare, primary_err) = match self.pick_from(first, info, want, PRIMARY_TIMEOUT, check).await {
-            Ok(p) if p.checked => return Ok(self.picked(first, info, p)),
+            Ok(p) if p.checked => return Ok((first.to_string(), p)),
             Ok(p) => (Some(p), None),
             Err(e) => (None, Some(e)),
         };
@@ -401,19 +460,77 @@ impl Service {
             match r {
                 Ok(p) if p.checked => {
                     self.userapis.note(&format!("首选源没拿到可用链接，已改用「{}」", self.userapis.name_of(id)));
-                    return Ok(self.picked(id, info, p));
+                    return Ok((id.to_string(), p));
                 }
                 Ok(_) | Err(_) => failed += 1,
             }
         }
         if let Some(p) = spare {
-            return Ok(self.picked(first, info, p));
+            return Ok((first.to_string(), p));
         }
         let e = primary_err.unwrap_or_else(|| anyhow!("所有自定义源都没拿到播放链接"));
         if failed > 0 {
             bail!("{e}（另外 {failed} 个自定义源也没拿到）");
         }
         Err(e)
+    }
+
+    /// Resolves a download link, walking to other platforms for the same song
+    /// when the first one cannot produce audio.
+    pub(crate) async fn download_source(
+        &self,
+        info: &MusicInfo,
+        want: &str,
+        use_other: bool,
+    ) -> Result<(MusicInfo, String, String)> {
+        let first_err = match self.resolve(info, want).await {
+            Ok((_, p)) => return Ok((info.clone(), p.url, p.quality)),
+            Err(e) => e,
+        };
+        if !use_other {
+            return Err(first_err);
+        }
+        for src in SOURCES {
+            if src == info.source.as_str() {
+                continue;
+            }
+            let Some(alt) = self.find_same(src, info).await else { continue };
+            if let Ok((_, p)) = self.resolve(&alt, want).await {
+                return Ok((alt, p.url, p.quality));
+            }
+        }
+        Err(first_err)
+    }
+
+    /// A hit on `src` whose title matches and whose length is within 5 s.
+    async fn find_same(&self, src: &str, info: &MusicInfo) -> Option<MusicInfo> {
+        let res = search_one(src, &info.name, &info.singer).await.ok()?;
+        let want = interval_secs(info.interval.as_deref().unwrap_or(""));
+        res.list.into_iter().find(|c| {
+            let name = c.name.trim();
+            let target = info.name.trim();
+            let name_ok = name == target || (name.len() > 1 && c.name.contains(target)) || (target.len() > 1 && info.name.contains(name));
+            let got = interval_secs(c.interval.as_deref().unwrap_or(""));
+            name_ok && (want == 0 || got == 0 || got.abs_diff(want) <= 5)
+        })
+    }
+
+    /// Lyrics for a song, through the same cache the UI uses.
+    pub(crate) async fn lyric_for(&self, info: &MusicInfo) -> Result<lx_core::LyricInfo> {
+        if info.source == "local" {
+            let path = self.local.allowed(&info.meta.song_id)?;
+            return Ok(local::lyric(&path));
+        }
+        if let Some(l) = self.lyric_cache.lock().unwrap().get(&info.id) {
+            return Ok(l.clone());
+        }
+        let l = on_source!(info.source.as_str(), lyric(info))?;
+        let mut c = self.lyric_cache.lock().unwrap();
+        if c.len() > 300 {
+            c.clear();
+        }
+        c.insert(info.id.clone(), l.clone());
+        Ok(l)
     }
 
     /// Asks one source, walking down at most two qualities.
@@ -582,6 +699,47 @@ pub fn loopback_response(
         r.add_header(h);
     }
     Some(r)
+}
+
+/// `mm:ss` (or `hh:mm:ss`) to seconds; 0 when it cannot be parsed.
+fn interval_secs(s: &str) -> u64 {
+    let mut it = s.split(':').rev();
+    let sec = it.next().and_then(|x| x.trim().parse::<u64>().ok()).unwrap_or(0);
+    let min = it.next().and_then(|x| x.trim().parse::<u64>().ok()).unwrap_or(0);
+    min * 60 + sec
+}
+
+/// Opens `path` in the system file manager (a file is revealed in its folder).
+fn open_path(path: &str, reveal: bool) -> Result<()> {
+    let p = std::path::Path::new(path);
+    if !p.exists() {
+        bail!("文件不存在：{path}");
+    }
+    let _ = reveal;
+    #[cfg(target_os = "windows")]
+    {
+        let mut c = std::process::Command::new("explorer");
+        if p.is_file() {
+            c.arg(format!("/select,{}", p.display()));
+        } else {
+            c.arg(p);
+        }
+        c.spawn().map(drop).map_err(|e| anyhow!("打不开文件夹：{e}"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut c = std::process::Command::new("open");
+        if reveal && p.is_file() {
+            c.arg("-R");
+        }
+        c.arg(p);
+        c.spawn().map(drop).map_err(|e| anyhow!("打不开文件夹：{e}"))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let target = if reveal && p.is_file() { p.parent().unwrap_or(p) } else { p };
+        std::process::Command::new("xdg-open").arg(target).spawn().map(drop).map_err(|e| anyhow!("打不开文件夹：{e}"))
+    }
 }
 
 fn sniff_image(b: &[u8]) -> &'static str {

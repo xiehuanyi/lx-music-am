@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { MusicInfo } from '../lib/types'
 import { SOURCE_NAMES } from '../lib/types'
 import { current, player, playList, toggle } from '../stores/player'
 import { isLiked, toggleLike } from '../stores/library'
 import { songMenu } from '../stores/songMenu'
+import { useDragSort } from '../lib/dragSort'
 import Cover from './Cover.vue'
 import Icon from './Icon.vue'
 
@@ -17,22 +18,64 @@ const props = withDefaults(
     album?: boolean
     listId?: string
     showSource?: boolean
+    reorderable?: boolean
   }>(),
   { covers: true, numbered: false, album: true, showSource: false },
 )
 
+const emit = defineEmits<{ move: [from: number, to: number] }>()
 const router = useRouter()
-const selected = ref<string | null>(null)
+const selected = ref<string[]>([])
+const anchor = ref(-1)
 const playingId = computed(() => current.value?.id)
+const { from: dragFrom, down: dragDown, wasDragged } = useDragSort(
+  () => props.reorderable,
+  (from, to) => emit('move', from, to),
+)
+
+watch(
+  () => props.songs,
+  () => {
+    selected.value = []
+    anchor.value = -1
+  },
+)
 
 function play(i: number) {
   const s = props.songs[i]
   if (s.id === playingId.value) return toggle()
   playList(props.songs, i)
 }
-function menu(e: MouseEvent, s: MusicInfo) {
-  selected.value = s.id
-  songMenu(e, [s], { router, listId: props.listId })
+function click(e: MouseEvent, i: number) {
+  if (wasDragged()) return
+  pick(e, i)
+}
+function pick(e: MouseEvent, i: number) {
+  const id = props.songs[i].id
+  if (e.shiftKey && anchor.value >= 0) {
+    const a = Math.min(anchor.value, i)
+    const b = Math.max(anchor.value, i)
+    selected.value = props.songs.slice(a, b + 1).map(s => s.id)
+    return
+  }
+  if (e.ctrlKey || e.metaKey) {
+    const ids = new Set(selected.value)
+    if (ids.has(id)) ids.delete(id)
+    else ids.add(id)
+    selected.value = [...ids]
+  } else {
+    selected.value = [id]
+  }
+  anchor.value = i
+}
+
+function menu(e: MouseEvent, i: number) {
+  if (!selected.value.includes(props.songs[i].id)) {
+    selected.value = [props.songs[i].id]
+    anchor.value = i
+  }
+  const picked = props.songs.filter(s => selected.value.includes(s.id))
+  songMenu(e, picked.length ? picked : [props.songs[i]], { router, listId: props.listId })
 }
 </script>
 
@@ -46,14 +89,21 @@ function menu(e: MouseEvent, s: MusicInfo) {
       <div class="c-time">时长</div>
       <div />
     </div>
+    <div v-if="reorderable && songs.length > 1" class="drag-tip">按住歌曲拖动可调整顺序</div>
     <div
       v-for="(s, i) in songs"
       :key="s.id + '_' + i"
       class="row"
-      :class="{ sel: selected === s.id, now: s.id === playingId }"
-      @click="selected = s.id"
+      :class="{
+        sel: selected.includes(s.id),
+        now: s.id === playingId,
+        dragging: dragFrom === i,
+      }"
+      :data-drag-row="i"
+      @pointerdown="dragDown($event, i)"
+      @click="click($event, i)"
       @dblclick="play(i)"
-      @contextmenu="menu($event, s)"
+      @contextmenu="menu($event, i)"
     >
       <div class="c-idx">
         <div v-if="covers" class="thumb">
@@ -83,7 +133,7 @@ function menu(e: MouseEvent, s: MusicInfo) {
         <button class="like" :class="{ on: isLiked(s) }" :title="isLiked(s) ? '取消喜欢' : '喜欢'" @click.stop="toggleLike(s)">
           <Icon :name="isLiked(s) ? 'heartFill' : 'heart'" :size="15" />
         </button>
-        <button class="more" title="更多" @click.stop="menu($event, s)"><Icon name="ellipsis" :size="16" /></button>
+        <button class="more" title="更多" @click.stop="menu($event, i)"><Icon name="ellipsis" :size="16" /></button>
       </div>
     </div>
   </div>
@@ -114,8 +164,13 @@ function menu(e: MouseEvent, s: MusicInfo) {
 .row:not(.head):hover {
   background: var(--row-hover);
 }
+.row.dragging {
+  opacity: 0.25;
+  pointer-events: none;
+}
 .row.sel,
-.row.sel:hover {
+.row.sel:hover,
+.row:nth-child(odd):not(.head).sel {
   background: var(--accent);
   color: #fff;
 }
@@ -132,6 +187,12 @@ function menu(e: MouseEvent, s: MusicInfo) {
   border-bottom: 1px solid var(--sep);
   border-radius: 0;
   margin-bottom: 4px;
+}
+.drag-tip {
+  padding: 2px 10px 6px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-3);
 }
 .c-idx {
   position: relative;

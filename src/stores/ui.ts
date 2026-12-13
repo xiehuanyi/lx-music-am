@@ -2,7 +2,7 @@ import { reactive } from 'vue'
 import type { MusicInfo } from '../lib/types'
 
 export interface Toast { id: number; text: string; kind: 'info' | 'error' }
-export interface MenuItem { label: string; action?: () => void; danger?: boolean; children?: MenuItem[]; disabled?: boolean; divider?: boolean }
+export interface MenuItem { label: string; action?: () => void; danger?: boolean; children?: MenuItem[]; disabled?: boolean; divider?: boolean; checked?: boolean }
 
 export const ui = reactive({
   nowPlaying: false,
@@ -11,12 +11,20 @@ export const ui = reactive({
   menu: null as null | { x: number; y: number; items: MenuItem[] },
   newPlaylist: null as null | { songs: MusicInfo[] },
   confirm: null as null | ConfirmRequest,
+  prompt: null as null | PromptRequest,
   importList: false,
   /** The local song whose info dialog is open. */
   editSong: null as MusicInfo | null,
 })
 
 export interface ConfirmRequest { message: string; okLabel: string; danger: boolean; resolve: (ok: boolean) => void }
+export interface PromptRequest {
+  title: string
+  placeholder: string
+  value: string
+  okLabel: string
+  resolve: (value: string | null) => void
+}
 
 /**
  * In-app replacement for `window.confirm`, which WKWebView (macOS) silently
@@ -32,6 +40,26 @@ export function confirmDialog(message: string, opts: { okLabel?: string; danger?
       resolve: ok => {
         ui.confirm = null
         resolve(ok)
+      },
+    }
+  })
+}
+
+/**
+ * In-app replacement for `window.prompt` (also silently unsupported in WKWebView),
+ * used for naming playlists. Resolves the trimmed text, or null on cancel.
+ */
+export function promptDialog(opts: { title: string; value?: string; placeholder?: string; okLabel?: string }): Promise<string | null> {
+  ui.prompt?.resolve(null)
+  return new Promise(resolve => {
+    ui.prompt = {
+      title: opts.title,
+      placeholder: opts.placeholder ?? '',
+      value: opts.value ?? '',
+      okLabel: opts.okLabel ?? '确定',
+      resolve: value => {
+        ui.prompt = null
+        resolve(value)
       },
     }
   })

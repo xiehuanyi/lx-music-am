@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { fmtTime } from '../lib/format'
 import { isLiked, toggleLike } from '../stores/library'
 import { current, cycleRepeat, next, player, prev, seek, toggle, toggleShuffle } from '../stores/player'
@@ -16,6 +17,39 @@ const scrub = ref<number | null>(null)
 const shownTime = computed(() => scrub.value ?? player.time)
 const lastVolume = ref(0.8)
 const volIcon = computed(() => (settings.volume === 0 ? 'mute' : settings.volume < 0.5 ? 'volumeLow' : 'volume'))
+
+// History-backed 返回/前进, same idea as LX Music's title bar arrows.
+const router = useRouter()
+const canBack = ref(false)
+const canFwd = ref(false)
+type NavState = { back?: string | null; forward?: string | null } | null
+function syncNav() {
+  const s = window.history.state as NavState
+  canBack.value = !!s?.back
+  canFwd.value = !!s?.forward
+}
+function goBack() {
+  if (canBack.value) router.back()
+}
+function goFwd() {
+  if (canFwd.value) router.forward()
+}
+function mouseNav(e: MouseEvent) {
+  if (e.button === 3) {
+    e.preventDefault()
+    goBack()
+  } else if (e.button === 4) {
+    e.preventDefault()
+    goFwd()
+  }
+}
+onMounted(() => {
+  syncNav()
+  router.afterEach(() => nextTick(syncNav))
+  window.addEventListener('mouseup', mouseNav)
+})
+onUnmounted(() => window.removeEventListener('mouseup', mouseNav))
+
 function toggleMute() {
   if (settings.volume > 0) {
     lastVolume.value = settings.volume
@@ -30,6 +64,15 @@ function side(p: 'queue' | 'lyrics') {
 <template>
   <header class="bar" data-tauri-drag-region>
     <div class="controls">
+      <div class="nav">
+        <button class="ctl small" :disabled="!canBack" title="返回" @click="goBack">
+          <Icon name="chevronLeft" :size="18" :stroke="2.2" />
+        </button>
+        <button class="ctl small" :disabled="!canFwd" title="前进" @click="goFwd">
+          <Icon name="chevronRight" :size="18" :stroke="2.2" />
+        </button>
+      </div>
+      <span class="nav-sep" />
       <button class="ctl small" :class="{ on: settings.shuffle }" title="随机播放" @click="toggleShuffle">
         <Icon name="shuffle" :size="17" />
       </button>
@@ -85,13 +128,13 @@ function side(p: 'queue' | 'lyrics') {
     <div class="right">
       <button class="ic" title="静音" @click="toggleMute"><Icon :name="volIcon" :size="17" /></button>
       <Slider class="vol" :value="settings.volume" :max="1" @input="v => (settings.volume = v)" />
-      <button class="ic tog" :class="{ on: ui.sidePanel === 'lyrics' }" title="歌词" @click="side('lyrics')">
+        <button v-if="settings.showLyricPanel" class="ic tog" :class="{ on: ui.sidePanel === 'lyrics' }" title="歌词" @click="side('lyrics')">
         <Icon name="lyrics" :size="18" />
       </button>
       <button class="ic tog" :class="{ on: ui.sidePanel === 'queue' }" title="待播清单" @click="side('queue')">
         <Icon name="queue" :size="18" />
       </button>
-      <WindowControls v-if="platform === 'windows'" class="wc" />
+      <WindowControls v-if="platform === 'windows' && settings.windowControls !== 'left'" class="wc" />
     </div>
   </header>
 </template>
@@ -108,8 +151,6 @@ function side(p: 'queue' | 'lyrics') {
   padding: 0 18px;
   background: var(--toolbar);
   border-bottom: 1px solid var(--sep);
-  backdrop-filter: saturate(1.8) blur(24px);
-  -webkit-backdrop-filter: saturate(1.8) blur(24px);
   position: relative;
   z-index: 5;
 }
@@ -141,6 +182,24 @@ function side(p: 'queue' | 'lyrics') {
 }
 .ctl.small.on {
   color: var(--accent);
+}
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.nav-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--sep);
+  margin: 0 8px 0 4px;
+  flex: none;
+}
+.ctl:disabled {
+  opacity: 0.3;
+  cursor: default;
+  background: none;
+  transform: none;
 }
 .ctl.play {
   width: 40px;

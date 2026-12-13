@@ -71,7 +71,45 @@ export interface UserApiStatus {
   scripts: ScriptStatus[]
 }
 
-export interface UserList { id: string; name: string; createdAt: number; list: MusicInfo[] }
+export interface UserList {
+  id: string
+  name: string
+  createdAt: number
+  list: MusicInfo[]
+  /** Set when the list was saved from an online playlist, so it can be re-synced. */
+  origin?: { source: Source; id: string }
+}
+
+// ---- Music downloads (Rust side: download.rs) ----
+export type DownloadFileName = 'name-singer' | 'singer-name' | 'name'
+export interface DownloadOptions {
+  /** Empty means the platform default folder (Music/洛雪音乐). */
+  dir: string
+  fileName: DownloadFileName
+  quality: Quality
+  /** 1-6 concurrent songs. */
+  parallel: number
+  skipExisting: boolean
+  /** Fall back to other platforms / sources when the preferred one fails. */
+  useOtherSource: boolean
+  saveLyric: boolean
+  embedPic: boolean
+  embedLyric: boolean
+}
+export type DownloadState = 'waiting' | 'running' | 'done' | 'error' | 'skipped'
+export interface DownloadTask {
+  id: string
+  name: string
+  singer: string
+  source: SongSource
+  quality: Quality
+  state: DownloadState
+  path: string | null
+  error: string | null
+  /** Bytes written / total bytes when known (0 when unknown). */
+  done: number
+  total: number
+}
 
 export const SOURCE_NAMES: Record<SongSource, string> = {
   kw: '酷我', kg: '酷狗', tx: 'QQ音乐', wy: '网易云', mg: '咪咕', local: '本地',

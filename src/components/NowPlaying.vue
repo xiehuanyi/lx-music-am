@@ -25,7 +25,7 @@ const shown = computed(() => scrub.value ?? player.time)
 const cover = computed(() => player.cover || current.value?.meta.picUrl || '')
 const bgSrc = computed(() => (cover.value && current.value ? img(cover.value, current.value.source, 300) : ''))
 const hasLyrics = computed(() => player.lyric.loading || player.lyric.lines.length > 0)
-const showLights = !nativeLights && platform !== 'windows'
+const showLights = computed(() => !nativeLights && (platform !== 'windows' || settings.windowControls === 'left'))
 
 function searchArtist() {
   if (!current.value) return
@@ -46,7 +46,7 @@ function searchArtist() {
           <button :class="{ on: tab === 'lyrics' }" @click="tab = 'lyrics'"><Icon name="lyrics" :size="16" /> 歌词</button>
           <button :class="{ on: tab === 'queue' }" @click="tab = 'queue'"><Icon name="queue" :size="16" /> 待播清单</button>
         </div>
-        <WindowControls v-if="platform === 'windows'" light class="wc" />
+        <WindowControls v-if="platform === 'windows' && settings.windowControls !== 'left'" light class="wc" />
       </div>
 
       <div v-if="current" class="body" :class="{ single: tab === 'lyrics' && !hasLyrics }">
@@ -125,7 +125,7 @@ function searchArtist() {
 .top {
   position: relative;
   z-index: 2;
-  height: 52px;
+  height: var(--toolbar-h);
   flex: none;
   display: flex;
   align-items: center;
@@ -139,12 +139,10 @@ function searchArtist() {
 .top.native-lights {
   padding-left: 84px;
 }
-.top.win {
-  padding-right: 0;
-}
 .wc {
-  height: 52px;
+  height: var(--toolbar-h);
   margin-left: 10px;
+  margin-right: -18px;
 }
 .spacer {
   flex: 1;
@@ -199,6 +197,10 @@ function searchArtist() {
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(300px, 0.9fr) minmax(0, 1.25fr);
+  /* Keep the single row at the body height: the lyrics column must scroll inside
+     itself instead of stretching the row and pushing the left column's volume
+     row past the window edge in short (non-maximized) windows. */
+  grid-template-rows: minmax(0, 1fr);
   gap: 5vw;
   padding: 0 6vw 0 7vw;
 }
@@ -211,8 +213,9 @@ function searchArtist() {
 }
 .left {
   align-self: center;
+  min-height: 0;
   width: 100%;
-  max-width: min(440px, 56vh);
+  max-width: min(440px, 56vh, calc(100vh - 360px));
   justify-self: center;
   padding-bottom: 4vh;
 }
@@ -343,7 +346,7 @@ function searchArtist() {
 }
 .np-enter-active,
 .np-leave-active {
-  transition: transform 0.55s var(--ease-spring), opacity 0.4s ease;
+  transition: transform 0.5s var(--ease-spring), opacity 0.35s ease;
 }
 .np-enter-from,
 .np-leave-to {

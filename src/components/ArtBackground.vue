@@ -87,7 +87,7 @@ watch(
 </script>
 
 <template>
-  <div class="bg" :class="{ still: !settings.animatedBackground }">
+  <div class="bg" :class="{ still: !settings.animatedBackground || settings.perfMode }">
     <TransitionGroup name="fade">
       <div v-for="l in layers" :key="l.key" class="set">
         <img class="layer a" :src="l.plain" alt="" draggable="false" />
@@ -105,6 +105,7 @@ watch(
   inset: 0;
   overflow: hidden;
   background: #2b2530;
+  contain: strict;
 }
 .set {
   position: absolute;
@@ -118,6 +119,8 @@ watch(
   max-width: none;
   user-select: none;
   pointer-events: none;
+}
+.bg:not(.still) .layer {
   will-change: transform;
 }
 .a {

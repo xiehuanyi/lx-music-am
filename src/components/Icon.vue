@@ -40,6 +40,7 @@ const P: Record<string, string> = {
   snow: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="m9.8 4.6 2.2 2 2.2-2M9.8 19.4l2.2-2 2.2 2"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/>',
   file: '<path d="M7 3.5h6.5l4.5 4.5v12.5H7z"/><path d="M13.5 3.5V8H18"/>',
+  refresh: '<path d="M20 11.4A8 8 0 1 0 18.3 18"/><path d="M20.2 4.8v6.6h-6.6"/>',
   maximize: '<path d="M5 9V5h4M19 15v4h-4M15 5h4v4M9 19H5v-4"/>',
   minimize: '<path d="M9 5v4H5M15 19v-4h4M19 9h-4V5M5 15h4v4"/>',
   radio: '<circle cx="12" cy="12" r="2"/><path d="M8 8a5.6 5.6 0 0 0 0 8M16 8a5.6 5.6 0 0 1 0 8M5.2 5.2a9.6 9.6 0 0 0 0 13.6M18.8 5.2a9.6 9.6 0 0 1 0 13.6"/>',

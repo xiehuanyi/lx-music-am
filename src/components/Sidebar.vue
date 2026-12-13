@@ -4,8 +4,10 @@ import { useRoute, useRouter } from 'vue-router'
 import { nativeLights, platform } from '../lib/api'
 import { tipSearchAll } from '../lib/aggregate'
 import { debounce } from '../lib/format'
-import { createPlaylist, library } from '../stores/library'
-import { ui } from '../stores/ui'
+import { createPlaylist, deletePlaylist, library, movePlaylist, renamePlaylist } from '../stores/library'
+import { useDragSort } from '../lib/dragSort'
+import { activeDownloads, downloadState } from '../stores/download'
+import { confirmDialog, openMenu, promptDialog, toast, ui } from '../stores/ui'
 import { settings, pushHistory } from '../stores/settings'
 import { userApiLabel, userApiState } from '../stores/userapi'
 import Icon from './Icon.vue'
@@ -19,7 +21,8 @@ const focused = ref(false)
 const tipIdx = ref(-1)
 const input = ref<HTMLInputElement>()
 // macOS draws native lights here; Windows gets a wordmark and caption buttons on the right.
-const showLights = !nativeLights && platform !== 'windows'
+// The "left" window-button style puts macOS-style dots on Windows too.
+const showLights = computed(() => !nativeLights && (platform !== 'windows' || settings.windowControls === 'left'))
 
 const loadTips = debounce(async (text: string) => {
   if (!text.trim()) return (tips.value = [])
@@ -60,12 +63,55 @@ function key(e: KeyboardEvent) {
     input.value?.blur()
   }
 }
-function newList() {
-  const l = createPlaylist(`新建播放列表 ${library.playlists.length + 1}`)
-  router.push(`/library/list/${l.id}?rename=1`)
+async function newList() {
+  const fallback = `新建歌单 ${library.playlists.length + 1}`
+  const name = await promptDialog({ title: '新建歌单', value: '', placeholder: '给歌单起个名字，比如「开车听」', okLabel: '创建' })
+  if (name === null) return
+  const l = createPlaylist(name || fallback)
+  router.push(`/library/list/${l.id}`)
 }
+function listMenu(e: MouseEvent, l: { id: string; name: string }) {
+  openMenu(e, [
+    { label: '重命名歌单', action: () => void renameOne(l) },
+    { label: '删除歌单', danger: true, action: () => void deleteOne(l) },
+  ])
+}
+async function renameOne(l: { id: string; name: string }) {
+  const name = await promptDialog({ title: '重命名歌单', value: l.name, placeholder: '歌单名称', okLabel: '保存' })
+  if (name === null) return
+  renamePlaylist(l.id, name || l.name)
+  toast('已重命名')
+}
+async function deleteOne(l: { id: string; name: string }) {
+  const ok = await confirmDialog(`删除歌单「${l.name}」？歌单里的歌曲文件不会被删除。`, { okLabel: '删除', danger: true })
+  if (!ok) return
+  deletePlaylist(l.id)
+  toast('已删除歌单')
+}
+// Drag-sort the playlist column (internal drags only; OS file drops are handled in App.vue).
+const { from: dragFrom, down: listDragDown } = useDragSort(
+  () => true,
+  (from, to) => movePlaylist(from, to),
+)
 const active = (p: string) => computed(() => route.path === p)
 const isHome = active('/')
+const downloading = computed(() => (downloadState.loaded ? activeDownloads() : 0))
+
+function foldEnter(el: Element) {
+  const e = el as HTMLElement
+  e.style.height = '0px'
+  void e.offsetHeight
+  e.style.height = `${e.scrollHeight}px`
+}
+function foldAfter(el: Element) {
+  ;(el as HTMLElement).style.height = ''
+}
+function foldLeave(el: Element) {
+  const e = el as HTMLElement
+  e.style.height = `${e.scrollHeight}px`
+  void e.offsetHeight
+  e.style.height = '0px'
+}
 
 onMounted(() => {
   window.addEventListener('keydown', e => {
@@ -82,7 +128,10 @@ defineExpose({ focus: () => input.value?.focus() })
 <template>
   <aside class="sidebar">
     <div class="top" data-tauri-drag-region>
-      <TrafficLights v-if="showLights" />
+      <template v-if="showLights">
+        <TrafficLights />
+        <span class="title">洛雪音乐</span>
+      </template>
       <div v-else-if="platform === 'windows'" class="brand" data-tauri-drag-region>
         <img src="/app-icon.png" alt="" data-tauri-drag-region />洛雪音乐
       </div>
@@ -118,27 +167,58 @@ defineExpose({ focus: () => input.value?.focus() })
 
     <nav class="nav">
       <RouterLink to="/" class="item" :class="{ on: isHome }"><Icon name="home" />主页</RouterLink>
-      <RouterLink to="/browse" class="item" active-class="on"><Icon name="grid" />歌单广场</RouterLink>
-      <RouterLink to="/charts" class="item" active-class="on"><Icon name="chart" />排行榜</RouterLink>
+      <Transition name="item-fade">
+        <RouterLink v-if="settings.navBrowse" to="/browse" class="item" active-class="on"><Icon name="grid" />歌单广场</RouterLink>
+      </Transition>
+      <Transition name="item-fade">
+        <RouterLink v-if="settings.navCharts" to="/charts" class="item" active-class="on"><Icon name="chart" />排行榜</RouterLink>
+      </Transition>
 
       <div class="group">资料库</div>
       <RouterLink to="/library/recent" class="item" active-class="on"><Icon name="clock" />最近播放</RouterLink>
       <RouterLink to="/library/liked" class="item" active-class="on"><Icon name="heart" />我喜欢的音乐</RouterLink>
       <RouterLink to="/library/local" class="item" active-class="on"><Icon name="folder" />本地音乐</RouterLink>
-      <RouterLink to="/library/bili" class="item" active-class="on"><Icon name="download" />B站下载</RouterLink>
+      <Transition name="item-fade">
+        <RouterLink v-if="settings.navBili" to="/library/bili" class="item" active-class="on"><Icon name="download" />B站下载</RouterLink>
+      </Transition>
+      <Transition name="item-fade">
+        <RouterLink v-if="settings.navDownloads" to="/library/downloads" class="item" active-class="on">
+          <Icon name="download" />下载管理
+          <span v-if="downloading" class="count">{{ downloading }}</span>
+        </RouterLink>
+      </Transition>
 
-      <div class="group">
-        播放列表
-        <span class="adds">
-          <button class="add" title="导入歌单（链接）" @click="ui.importList = true"><Icon name="link" :size="13" :stroke="2" /></button>
-          <button class="add" title="新建播放列表" @click="newList"><Icon name="plus" :size="13" :stroke="2" /></button>
-        </span>
-      </div>
-      <RouterLink v-for="l in library.playlists" :key="l.id" :to="`/library/list/${l.id}`" class="item" active-class="on">
-        <Icon name="playlist" /><span class="ellipsis">{{ l.name }}</span>
-      </RouterLink>
-      <button v-if="!library.playlists.length" class="item ghost" @click="newList"><Icon name="plus" />新建播放列表</button>
-      <button v-if="library.playlists.length < 3" class="item ghost" @click="ui.importList = true"><Icon name="link" />导入歌单</button>
+      <Transition name="list-fade" @enter="foldEnter" @after-enter="foldAfter" @leave="foldLeave">
+        <div v-if="settings.navPlaylists" class="list-group">
+          <div class="list-inner">
+            <div class="group">
+              我的歌单
+              <span class="adds">
+                <button class="add" title="导入歌单（链接）" @click="ui.importList = true"><Icon name="link" :size="13" :stroke="2" /></button>
+                <button class="add" title="新建歌单" @click="newList"><Icon name="plus" :size="13" :stroke="2" /></button>
+              </span>
+            </div>
+            <div v-if="library.playlists.length > 1" class="drag-tip">按住歌单拖动可调整顺序</div>
+            <RouterLink
+              v-for="(l, i) in library.playlists"
+              :key="l.id"
+              :to="`/library/list/${l.id}`"
+              class="item"
+              active-class="on"
+              draggable="false"
+              :data-drag-row="i"
+              :class="{ dragging: dragFrom === i }"
+              :data-drop-list="l.id"
+              @pointerdown="listDragDown($event, i)"
+              @contextmenu="listMenu($event, l)"
+            >
+              <Icon name="playlist" /><span class="ellipsis">{{ l.name }}</span>
+            </RouterLink>
+            <button v-if="!library.playlists.length" class="item ghost" @click="newList"><Icon name="plus" />新建歌单</button>
+            <button v-if="library.playlists.length < 3" class="item ghost" @click="ui.importList = true"><Icon name="link" />导入歌单</button>
+          </div>
+        </div>
+      </Transition>
     </nav>
 
     <div class="bottom">
@@ -158,15 +238,19 @@ defineExpose({ focus: () => input.value?.focus() })
   flex-direction: column;
   background: var(--sidebar);
   border-right: 1px solid var(--sep);
-  backdrop-filter: saturate(1.6) blur(30px);
-  -webkit-backdrop-filter: saturate(1.6) blur(30px);
 }
 .top {
-  height: 52px;
+  height: var(--toolbar-h);
   flex: none;
   display: flex;
   align-items: center;
   padding: 0 18px;
+}
+.title {
+  margin-left: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-2);
 }
 .brand {
   display: flex;
@@ -266,6 +350,7 @@ defineExpose({ focus: () => input.value?.focus() })
 }
 .item {
   height: 30px;
+  max-height: 30px;
   width: 100%;
   display: flex;
   align-items: center;
@@ -285,8 +370,54 @@ defineExpose({ focus: () => input.value?.focus() })
 .item.on {
   background: var(--fill-strong);
 }
+.item[data-drop-active] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.count {
+  margin-left: auto;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
 .item.ghost {
   color: var(--text-2);
+}
+.item-fade-enter-active,
+.item-fade-leave-active {
+  overflow: hidden;
+  transition: opacity 0.22s ease, filter 0.22s ease, transform 0.22s ease, max-height 0.26s ease;
+}
+.item-fade-enter-from,
+.item-fade-leave-to {
+  opacity: 0;
+  filter: blur(6px);
+  transform: translateY(-3px);
+  max-height: 0;
+}
+.list-group {
+  overflow: hidden;
+}
+.list-inner {
+  display: flex;
+  flex-direction: column;
+}
+.list-fade-enter-active,
+.list-fade-leave-active {
+  overflow: hidden;
+  transition: height 0.3s var(--ease-spring), opacity 0.24s ease, filter 0.24s ease;
+}
+.list-fade-enter-from,
+.list-fade-leave-to {
+  opacity: 0;
+  filter: blur(8px);
 }
 .group {
   display: flex;
@@ -313,6 +444,16 @@ defineExpose({ focus: () => input.value?.focus() })
 }
 .group:hover .add {
   opacity: 1;
+}
+.drag-tip {
+  padding: 0 9px 3px;
+  font-size: 10.5px;
+  line-height: 14px;
+  color: var(--text-3);
+}
+.item.dragging {
+  opacity: 0.25;
+  pointer-events: none;
 }
 .add:hover {
   background: var(--fill);

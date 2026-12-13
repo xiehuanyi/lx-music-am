@@ -104,9 +104,7 @@ const emit = defineEmits<{ (e: 'open'): void; (e: 'play'): void }>()
   font-weight: 600;
   color: #fff;
   border-radius: 10px;
-  background: rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(0, 0, 0, 0.55);
 }
 .t {
   margin-top: 8px;

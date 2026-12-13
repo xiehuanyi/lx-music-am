@@ -11,6 +11,7 @@ import { toast } from '../stores/ui'
 import Tile from '../components/Tile.vue'
 import Icon from '../components/Icon.vue'
 import Cover from '../components/Cover.vue'
+import SourceSwitch from '../components/SourceSwitch.vue'
 
 const router = useRouter()
 const boards = ref<BoardItem[]>([])
@@ -48,6 +49,8 @@ async function load(source: Source) {
   }
 }
 watch(() => settings.source, load, { immediate: true })
+// Picking a platform on Home is also the last source used, so Search opens on it.
+watch(() => settings.source, v => (settings.lastSource = v))
 
 function heroCover(h: { board: BoardItem; data: BoardListResult | null }) {
   return h.data?.list.find(s => s.meta.picUrl)?.meta.picUrl || h.board.pic || ''
@@ -74,6 +77,11 @@ async function playSongList(l: SongListItem) {
   <div class="page">
     <div class="hello">{{ greeting }}</div>
     <h1 class="page-title">主页</h1>
+    <div class="src-row">
+      <Transition name="fade-blur">
+        <SourceSwitch v-if="settings.showSourceSwitch" v-model="settings.source" />
+      </Transition>
+    </div>
 
     <div v-if="error" class="empty"><b>暂时连不上{{ SOURCE_NAMES[settings.source] }}</b>{{ error }}</div>
 
@@ -166,6 +174,9 @@ async function playSongList(l: SongListItem) {
 }
 .page-title {
   margin-top: 0;
+}
+.src-row {
+  margin: 4px 0 18px;
 }
 .heroes {
   display: grid;

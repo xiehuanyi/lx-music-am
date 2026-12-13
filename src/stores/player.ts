@@ -3,7 +3,7 @@ import { api, img, isTauri, localPlaySrc, playSrc } from '../lib/api'
 import { byPlayable, notePlayable, pickAlts, searchAll } from '../lib/aggregate'
 import { buildLyric, type LyricLine } from '../lib/lyric'
 import { debounce, parseInterval } from '../lib/format'
-import type { MusicInfo, Quality } from '../lib/types'
+import type { LyricInfo, MusicInfo, Quality } from '../lib/types'
 import { settings } from './settings'
 import { addRecent } from './library'
 import { toast } from './ui'
@@ -24,6 +24,8 @@ export const player = reactive({
   fallback: false,
   cover: '' as string, // raw (unproxied) large cover URL
   lyric: { lines: [] as LyricLine[], hasWords: false, credits: [] as string[], loading: false, error: '' },
+  /** Raw lyric payload kept so display options can rebuild without refetching. */
+  lyricRaw: null as LyricInfo | null,
   error: '',
 })
 
@@ -192,16 +194,56 @@ async function loadCover(song: MusicInfo, seq: number) {
 
 async function loadLyric(song: MusicInfo, seq: number) {
   player.lyric = { lines: [], hasWords: false, credits: [], loading: true, error: '' }
+  player.lyricRaw = null
   try {
     const info = await api.lyric(song)
     if (seq !== loadSeq) return
+    player.lyricRaw = info
     const { lines, hasWords, credits } = buildLyric(info)
     player.lyric = { lines, hasWords, credits, loading: false, error: lines.length ? '' : credits.length ? '纯音乐，请欣赏' : '暂无歌词' }
+    void fillRoma(song)
   } catch (e) {
     if (seq !== loadSeq) return
     player.lyric = { lines: [], hasWords: false, credits: [], loading: false, error: '暂无歌词' }
   }
 }
+
+let romaRetriedFor = ''
+/**
+ * Only QQ ships romaji. When the playing copy comes from another platform (or
+ * QQ's qrc payload happened to omit the roma block), borrow the romaji from
+ * the same song's QQ copy — `song.alts` — instead of showing nothing. Matching
+ * is by line time, since the two platforms' lyric timing differs slightly.
+ */
+async function fillRoma(song: MusicInfo | null = current.value): Promise<void> {
+  if (!song || !settings.showRoma || player.lyric.lines.some(l => l.roma)) return
+  const romaLines = (info: LyricInfo | null) =>
+    info?.rlyric ? buildLyric(info).lines.filter(l => l.roma) : []
+  let extra = romaLines(player.lyricRaw)
+  if (!extra.length && song.source === 'tx' && romaRetriedFor !== song.id) {
+    romaRetriedFor = song.id
+    extra = romaLines(await api.lyric(song).catch(() => null))
+  }
+  if (!extra.length && song.source !== 'tx') {
+    for (const alt of (song.alts ?? []).filter(a => a.source === 'tx')) {
+      extra = romaLines(await api.lyric(alt).catch(() => null))
+      if (extra.length) break
+    }
+  }
+  if (!extra.length || current.value?.id !== song.id) return
+  let j = 0
+  for (const line of player.lyric.lines) {
+    while (j < extra.length && extra[j].time < line.time - 0.4) j++
+    if (j < extra.length && Math.abs(extra[j].time - line.time) <= 0.4 && !line.roma) {
+      line.roma = extra[j].roma
+      j++
+    }
+  }
+}
+
+watch(() => settings.showRoma, on => {
+  if (on) void fillRoma()
+})
 
 /** Loads queue[index]; plays unless `autoplay` is false (used on restore). */
 async function load(index: number, autoplay = true) {
@@ -373,6 +415,16 @@ export function removeFromQueue(i: number) {
   if (i === player.index) return
   player.queue.splice(i, 1)
   if (i < player.index) player.index--
+}
+
+/** Reorders songs after the current one (indices relative to the upcoming tail). */
+export function moveUpcoming(from: number, to: number) {
+  const start = player.index + 1
+  const tail = player.queue.slice(start)
+  if (from < 0 || from >= tail.length || to < 0 || to > tail.length) return
+  const [song] = tail.splice(from, 1)
+  tail.splice(to > from ? to - 1 : to, 0, song)
+  player.queue.splice(start, tail.length, ...tail)
 }
 
 export function clearQueue() {

@@ -58,3 +58,17 @@ export async function editLocalSong(song: MusicInfo, name: string, singer: strin
   patchSong(updated)
   return updated
 }
+
+/** Moves local files to the recycle bin, then drops them from the scan and every list. */
+export async function deleteLocalSongs(songs: MusicInfo[]) {
+  if (!songs.length) return
+  await api.localDelete(songs.map(s => s.meta.songId))
+  const ids = new Set(songs.map(s => s.id))
+  local.songs = local.songs.filter(s => !ids.has(s.id))
+  const lists = [library.liked.list, library.recent, ...library.playlists.map(l => l.list)]
+  for (const list of lists) {
+    const keep = list.filter(s => !ids.has(s.id))
+    if (keep.length !== list.length) list.splice(0, list.length, ...keep)
+  }
+  toast(`已删除 ${songs.length} 首本地歌曲（已移到回收站）`)
+}

@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import type {
   BiliFind, BiliSearchPage, BiliTask, BiliVideo, BoardItem, BoardListResult, LyricInfo, MusicInfo, Quality, SearchResult, SongSource, Source, SongListDetail,
-  SongListPage, SongListSort, TagsResult, UserApiInfo, UserApiStatus,
+  DownloadOptions, DownloadTask, SongListPage, SongListSort, TagsResult, UserApiInfo, UserApiStatus,
 } from './types'
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
@@ -118,6 +118,7 @@ export const api = {
   songlistTags: (source: Source) => call<TagsResult>('songlistTags', { source }),
   songlistList: (source: Source, sortId: string, tagId: string, page = 1) => call<SongListPage>('songlistList', { source, sortId, tagId, page }),
   songlistDetail: (source: Source, id: string, page = 1) => call<SongListDetail>('songlistDetail', { source, id, page }),
+  songlistSearch: (source: Source, text: string, page = 1, limit = 20) => call<SongListPage>('songlistSearch', { source, text, page, limit }),
   musicUrl: (info: MusicInfo, quality: Quality) =>
     call<{ url: string; quality: Quality; via?: string; fallback?: boolean }>('musicUrl', { info, quality }),
   audioCached: (songId: string, quality: Quality) =>
@@ -136,6 +137,16 @@ export const api = {
   localSong: (path: string) => call<MusicInfo>('localSong', { path }),
   localEditTags: (path: string, name: string, singer: string, album: string) =>
     call<MusicInfo>('localEditTags', { path, name, singer, album }),
+  localDelete: (paths: string[]) => call<void>('localDelete', { paths }),
+  /** Imports dropped files into the library (Rust copies them into the local folder). */
+  localImport: (paths: string[]) => call<MusicInfo[]>('localImport', { paths }),
+  downloadSongs: (songs: MusicInfo[], opts: DownloadOptions) =>
+    call<{ enqueued: number; skipped: number }>('downloadSongs', { songs, opts }),
+  downloadTasks: () => call<DownloadTask[]>('downloadTasks'),
+  downloadClear: () => call<DownloadTask[]>('downloadClear'),
+  downloadDefaultDir: () => call<string>('downloadDefaultDir'),
+  /** Opens a folder, or reveals a file in Explorer/Finder. */
+  openPath: (path: string, reveal = false) => call<boolean>('openPath', { path, reveal }),
   biliFind: (text: string) => call<BiliFind>('biliFind', { text }),
   biliSearch: (keyword: string, page = 1) => call<BiliSearchPage>('biliSearch', { keyword, page }),
   biliVideo: (bvid: string) => call<BiliVideo>('biliVideo', { bvid }),

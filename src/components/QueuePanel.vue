@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { clearQueue, current, player, playSong, removeFromQueue } from '../stores/player'
+import { clearQueue, current, moveUpcoming, player, playSong, removeFromQueue } from '../stores/player'
 import { songMenu } from '../stores/songMenu'
 import { library } from '../stores/library'
+import { useDragSort } from '../lib/dragSort'
 import Cover from './Cover.vue'
 import Icon from './Icon.vue'
 
@@ -13,6 +14,15 @@ const upcoming = computed(() =>
   player.queue.map((s, i) => ({ s, i })).filter(x => x.i > player.index),
 )
 const history = computed(() => library.recent.filter(s => s.id !== current.value?.id).slice(0, 20))
+
+// Drag-sort the upcoming list (indices are relative to the upcoming tail).
+const { from: dragFrom, down: dragDown, wasDragged } = useDragSort(
+  () => true,
+  (from, to) => moveUpcoming(from, to),
+)
+function pick(s: Parameters<typeof playSong>[0]) {
+  if (!wasDragged()) playSong(s)
+}
 </script>
 
 <template>
@@ -29,23 +39,27 @@ const history = computed(() => library.recent.filter(s => s.id !== current.value
     </template>
     <div class="head row">
       <span>接下来播放</span>
+      <span v-if="upcoming.length > 1" class="hint">拖动歌曲可调整播放顺序</span>
       <button v-if="upcoming.length" class="clear" @click="clearQueue">清除</button>
     </div>
     <div v-if="!upcoming.length" class="none">待播清单是空的</div>
     <div
-      v-for="{ s, i } in upcoming"
-      :key="s.id + i"
+      v-for="(up, ui) in upcoming"
+      :key="up.s.id + up.i"
       class="item"
       title="点击播放"
-      @click="playSong(s)"
-      @contextmenu="songMenu($event, [s], { router })"
+      :data-drag-row="ui"
+      :class="{ dragging: dragFrom === ui }"
+      @pointerdown="dragDown($event, ui)"
+      @click="pick(up.s)"
+      @contextmenu="songMenu($event, [up.s], { router })"
     >
-      <Cover :src="s.meta.picUrl" :source="s.source" :px="96" :radius="5" class="c" />
+      <Cover :src="up.s.meta.picUrl" :source="up.s.source" :px="96" :radius="5" class="c" />
       <div class="txt">
-        <div class="n ellipsis">{{ s.name }}</div>
-        <div class="a ellipsis">{{ s.singer }}</div>
+        <div class="n ellipsis">{{ up.s.name }}</div>
+        <div class="a ellipsis">{{ up.s.singer }}</div>
       </div>
-      <button class="rm" title="移除" @click.stop="removeFromQueue(i)"><Icon name="x" :size="12" :stroke="2.2" /></button>
+      <button class="rm" title="移除" @click.stop="removeFromQueue(up.i)"><Icon name="x" :size="12" :stroke="2.2" /></button>
     </div>
     <template v-if="history.length">
       <div class="head">最近播放</div>
@@ -97,6 +111,13 @@ const history = computed(() => library.recent.filter(s => s.id !== current.value
   font-weight: 500;
   color: var(--accent);
 }
+.hint {
+  margin-left: auto;
+  margin-right: 10px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--t2);
+}
 .light .clear {
   color: #fff;
   opacity: 0.8;
@@ -114,6 +135,10 @@ const history = computed(() => library.recent.filter(s => s.id !== current.value
 }
 .item:hover {
   background: var(--hov);
+}
+.item.dragging {
+  opacity: 0.25;
+  pointer-events: none;
 }
 .item.past {
   opacity: 0.7;

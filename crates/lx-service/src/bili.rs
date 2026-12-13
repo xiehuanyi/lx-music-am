@@ -47,11 +47,8 @@ fn update(tasks: &Mutex<Vec<Task>>, id: &str, f: impl FnOnce(&mut Task)) {
     }
 }
 
-fn default_dir(data_dir: &Path) -> PathBuf {
-    match std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-        Some(home) => PathBuf::from(home).join("Music").join("LX Music AM").join("Bilibili"),
-        None => data_dir.join("bilibili"),
-    }
+fn default_dir(_data_dir: &Path) -> PathBuf {
+    crate::local::music_dir().join("LX Music AM").join("Bilibili")
 }
 
 impl BiliDl {

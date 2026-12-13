@@ -51,12 +51,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="ui.menu" class="veil" @mousedown="close" @contextmenu.prevent="close" @wheel="close">
+  <Transition name="menu-fade">
+    <div v-if="ui.menu" class="veil" @mousedown="close" @contextmenu.prevent="close" @wheel="close">
     <div ref="el" class="menu" :style="{ left: pos.x + 'px', top: pos.y + 'px' }" @mousedown.stop @contextmenu.stop.prevent>
       <template v-for="(it, i) in ui.menu.items" :key="i">
         <div v-if="it.divider" class="div" />
         <button v-else class="it" :class="{ danger: it.danger, dis: it.disabled }" @mouseenter="hover(it, $event)" @click="run(it)">
-          <span class="ellipsis">{{ it.label }}</span>
+          <span class="ellipsis">{{ it.checked ? '✓  ' : '' }}{{ it.label }}</span>
           <Icon v-if="it.children" name="chevronRight" :size="12" :stroke="2" />
         </button>
       </template>
@@ -64,10 +65,11 @@ onBeforeUnmount(() => {
     <div v-if="sub" class="menu sub" :style="{ left: sub.x + 'px', top: sub.y + 'px' }" @mousedown.stop>
       <template v-for="(it, i) in sub.items" :key="i">
         <div v-if="it.divider" class="div" />
-        <button v-else class="it" @click="run(it)"><span class="ellipsis">{{ it.label }}</span></button>
+        <button v-else class="it" @click="run(it)"><span class="ellipsis">{{ it.checked ? '✓  ' : '' }}{{ it.label }}</span></button>
       </template>
     </div>
-  </div>
+    </div>
+  </Transition>
 </template>
 
 <style scoped>
@@ -75,6 +77,15 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   z-index: 300;
+}
+.menu-fade-enter-active,
+.menu-fade-leave-active {
+  transition: opacity 0.16s ease, filter 0.16s ease;
+}
+.menu-fade-enter-from,
+.menu-fade-leave-to {
+  opacity: 0;
+  filter: blur(5px);
 }
 .menu {
   position: fixed;
@@ -84,9 +95,7 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   padding: 5px;
   border-radius: 9px;
-  background: color-mix(in srgb, var(--bg-elev) 88%, transparent);
-  backdrop-filter: blur(30px) saturate(1.8);
-  -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  background: var(--bg-elev);
   box-shadow: var(--shadow-pop);
   animation: pop 0.12s ease-out;
 }

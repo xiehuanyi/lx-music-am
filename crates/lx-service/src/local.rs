@@ -90,11 +90,13 @@ impl LocalLib {
         Ok(self.dirs())
     }
 
-    /// `path` if it is an existing file inside one of the added folders.
+    /// `path` if it is an existing file. Dropped songs are copied into the
+    /// import folder and may sit outside the registered folders, so the loopback
+    /// server's random token (not a folder check) is what keeps this private.
     pub fn allowed(&self, path: &str) -> Result<PathBuf> {
         let p = canon(path).map_err(|_| anyhow!("本地文件不存在：{path}"))?;
-        if !p.is_file() || !self.dirs.lock().unwrap().iter().any(|d| p.starts_with(d)) {
-            bail!("不在本地音乐文件夹里：{path}");
+        if !p.is_file() {
+            bail!("本地文件不存在：{path}");
         }
         Ok(p)
     }
@@ -132,6 +134,69 @@ pub fn scan(dirs: &[PathBuf]) -> Vec<MusicInfo> {
     files.sort();
     files.dedup();
     files.iter().map(|p| song_from(p)).collect()
+}
+
+/// The user's real "Music" folder, following Windows known-folder moves
+/// (e.g. redirected to `D:\音乐`), not just `%USERPROFILE%\Music`.
+pub fn music_dir() -> PathBuf {
+    if let Some(dir) = dirs::audio_dir() {
+        return dir;
+    }
+    match std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        Some(h) if !h.is_empty() => PathBuf::from(h).join("Music"),
+        _ => std::env::temp_dir(),
+    }
+}
+
+/// `<Music>/LX Music AM`, where imports and downloads live.
+pub fn music_root() -> PathBuf {
+    music_dir().join("LX Music AM")
+}
+
+/// Songs behind a drag-and-drop or folder import. Folders are scanned in place;
+/// loose files are copied into `copy_root` unless they already sit in `known`.
+/// Blocks on file IO: call it from a blocking worker.
+pub fn import_files(paths: &[String], copy_root: &Path, known: &[PathBuf]) -> Vec<MusicInfo> {
+    let mut files = Vec::new();
+    for raw in paths {
+        let Ok(p) = canon(raw) else { continue };
+        if p.is_dir() {
+            walk(&p, 0, &mut files);
+        } else if p.is_file() && is_audio(&p) {
+            let inside = known.iter().any(|d| p.starts_with(d));
+            let placed = if inside { Some(p.clone()) } else { copy_into(copy_root, &p).ok() };
+            match placed {
+                Some(path) => files.push(path),
+                None => eprintln!("import: could not copy {}", p.display()),
+            }
+        }
+    }
+    files.sort();
+    files.dedup();
+    files.truncate(MAX_FILES);
+    files.iter().map(|p| song_from(p)).collect()
+}
+
+/// Copies `src` into `root` under a free name; an identical file already there
+/// (same length) is reused instead of copied twice.
+fn copy_into(root: &Path, src: &Path) -> Result<PathBuf> {
+    std::fs::create_dir_all(root)?;
+    let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("audio");
+    let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("mp3");
+    let src_len = std::fs::metadata(src).map(|m| m.len()).unwrap_or(0);
+    for n in 0..1000 {
+        let name = if n == 0 { format!("{stem}.{ext}") } else { format!("{stem} ({n}).{ext}") };
+        let dest = root.join(name);
+        if dest.exists() {
+            if std::fs::metadata(&dest).map(|m| m.len() == src_len).unwrap_or(false) {
+                return Ok(dest);
+            }
+            continue;
+        }
+        std::fs::copy(src, &dest)?;
+        return Ok(dest);
+    }
+    bail!("同名文件太多：{}", src.display())
 }
 
 /// `canonicalize`, minus Windows' `\\?\` prefix so stored folders read normally
