@@ -84,7 +84,7 @@ function searchArtist() {
           </div>
           <div class="ctrls">
             <button class="c sm" :class="{ on: settings.shuffle }" title="随机播放" @click="toggleShuffle"><Icon name="shuffle" :size="20" /></button>
-            <button class="c" title="上一首" @click="prev"><Icon name="prev" :size="34" /></button>
+            <button class="c" title="上一首" @click="prev()"><Icon name="prev" :size="34" /></button>
             <button class="c big" @click="toggle">
               <span v-if="player.loading && !player.playing" class="spin light" />
               <Icon v-else :name="player.playing ? 'pause' : 'play'" :size="44" />

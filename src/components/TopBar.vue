@@ -33,7 +33,7 @@ function side(p: 'queue' | 'lyrics') {
       <button class="ctl small" :class="{ on: settings.shuffle }" title="随机播放" @click="toggleShuffle">
         <Icon name="shuffle" :size="17" />
       </button>
-      <button class="ctl" title="上一首" @click="prev"><Icon name="prev" :size="21" /></button>
+      <button class="ctl" title="上一首" @click="prev()"><Icon name="prev" :size="21" /></button>
       <button class="ctl play" :title="player.playing ? '暂停' : '播放'" @click="toggle">
         <Icon :name="player.playing ? 'pause' : 'play'" :size="25" />
       </button>
