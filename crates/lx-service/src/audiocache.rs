@@ -11,7 +11,6 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_FILE: u64 = 300 * 1024 * 1024;
 const MIN_FILE: u64 = 8 * 1024;
-const RANGE_SLICE: u64 = 2 * 1024 * 1024;
 const QUALITY_ORDER: [&str; 4] = ["flac24bit", "flac", "320k", "128k"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -395,9 +394,9 @@ pub async fn fetch(url: &str, dest: &Path, progress: impl Fn(u64, Option<u64>)) 
 pub async fn serve_file(path: &Path, mime: String, range: Option<&str>, head: bool) -> Result<AudioBody> {
     let total = tokio::fs::metadata(path).await?.len().max(1);
     let (start, end) = match range.and_then(|h| parse_range(h, total)) {
-        // The player asks for `bytes=0-` and reads on; answering in slices keeps
-        // a whole FLAC from being read into memory per request.
-        Some((a, b)) => (a, b.min(a + RANGE_SLICE - 1)),
+        // WebKitGTK/GStreamer treats a short 206 slice as end-of-stream when
+        // seeking; answer the full requested range instead.
+        Some((a, b)) => (a, b),
         None => (0, total - 1),
     };
     let status = if range.is_some() { 206 } else { 200 };
