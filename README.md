@@ -111,11 +111,11 @@
 
 ## 下载与使用
 
-前往 [Releases](https://github.com/xiehuanyi/lx-music-am/releases) 下载对应平台安装包（GitHub Actions 在三个系统上分别构建，均未签名）：
+前往 [Releases](https://github.com/xiehuanyi/lx-music-am/releases) 下载对应平台安装包（GitHub Actions 在 macOS / Windows / Linux x86_64 与 aarch64 上分别构建，均未签名）：
 
 - **macOS Apple Silicon**：`*_aarch64.dmg`；Intel 选 `*_x64.dmg`。若提示“已损坏 / 无法验证”，终端运行 `xattr -cr "/Applications/LX Music AM.app"` 后再打开
 - **Windows**：`*_x64-setup.exe` 或 `*.msi`。SmartScreen 点「更多信息 → 仍要运行」；需要 WebView2（Win10 / 11 一般已自带）
-- **Linux**：`.deb` / `.rpm` / `.AppImage`。播放 AAC / M4A 需 `gstreamer1.0-libav`
+- **Linux**：x86_64 选 `*_amd64.deb` / `*_x86_64.rpm` / `*_amd64.AppImage`；aarch64（ARM64，如 ARM 单板机、Snapdragon Linux）选 `*_aarch64.deb` / `*_aarch64.rpm` / `*_aarch64.AppImage`。播放 AAC / M4A 需 `gstreamer1.0-libav`
 
 快捷键：空格播放暂停，⌘/Ctrl+←→ 切歌，⌘/Ctrl+F 搜索，Esc 收起播放页。
 
