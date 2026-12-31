@@ -75,6 +75,8 @@
 
 五个平台都能搜：酷我 / 酷狗 / QQ音乐 / 网易云 / 咪咕。歌单广场、排行榜、我喜欢的音乐、最近播放、自建列表，侧栏歌词和待播清单都在。
 
+从洛雪搬过来也方便：在洛雪「设置 → 备份与恢复」导出歌单，侧栏「导入歌单」里选那个 `.lxmc` 文件，收藏和自建歌单一次带走；之后再导入只补新歌。
+
 「发现」页按你听过、喜欢过的歌推荐相似歌曲，还有分地区的新歌速递。歌曲、歌单和榜单都能下载到本地，自动写入封面、歌手、专辑和歌词。
 
 <p align="center">
@@ -115,7 +117,7 @@
 
 - **macOS Apple Silicon**：`*_aarch64.dmg`；Intel 选 `*_x64.dmg`。若提示“已损坏 / 无法验证”，终端运行 `xattr -cr "/Applications/LX Music AM.app"` 后再打开
 - **Windows**：`*_x64-setup.exe` 或 `*.msi`。SmartScreen 点「更多信息 → 仍要运行」；需要 WebView2（Win10 / 11 一般已自带）
-- **Linux**：x86_64 选 `*_amd64.deb` / `*_x86_64.rpm` / `*_amd64.AppImage`；aarch64（ARM64，如 ARM 单板机、Snapdragon Linux）选 `*_aarch64.deb` / `*_aarch64.rpm` / `*_aarch64.AppImage`。播放 AAC / M4A 需 `gstreamer1.0-libav`
+- **Linux**：x86_64 选 `*_amd64.deb` / `*.x86_64.rpm` / `*_amd64.AppImage`；ARM64（单板机、Snapdragon 笔记本等）选 `*_arm64.deb` / `*.aarch64.rpm` / `*_aarch64.AppImage`。播放 AAC / M4A 需 `gstreamer1.0-libav`
 
 快捷键：空格播放暂停，⌘/Ctrl+←→ 切歌，⌘/Ctrl+F 搜索，Esc 收起播放页。
 
@@ -134,6 +136,8 @@ npm install
 npm run tauri dev          # 开发
 npm run tauri build        # 打包当前系统的安装包
 ```
+
+不装 Tauri CLI 也行：`npm run build && cargo build --release -p lx-music-am`，产物是 `target/release/lx-music-am`。
 
 ### 纯 Web 模式（浏览器打开）
 

@@ -1,5 +1,6 @@
-# Builds macOS (Apple Silicon + Intel), Windows and Linux (x86_64 + aarch64) installers and attaches
-# them to a draft GitHub release named after the version in src-tauri/tauri.conf.json.
+# Builds macOS (Apple Silicon + Intel), Windows and Linux (x86_64 + aarch64)
+# installers and attaches them to a draft GitHub release named after the version in
+# src-tauri/tauri.conf.json.
 # Run it from the Actions tab ("Run workflow") or by pushing a tag like v0.1.0.
 name: Build installers
 
@@ -30,7 +31,7 @@ jobs:
             os: ubuntu-22.04
             args: ''
           - name: Linux (aarch64)
-            os: ubuntu-24.04-arm
+            os: ubuntu-22.04-arm
             args: ''
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
