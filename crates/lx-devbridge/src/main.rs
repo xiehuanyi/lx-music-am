@@ -30,7 +30,7 @@ fn main() {
         std::thread::spawn(move || {
             let url = req.url().to_string();
             let mut resp = if *req.method() == Method::Options {
-                Response::from_data(Vec::new()).with_status_code(204)
+                Response::from_data(Vec::new()).with_status_code(204).boxed()
             } else if let Some(q) = url.strip_prefix("/img?") {
                 let param = |k: &str| {
                     q.split('&').find_map(|kv| kv.split_once('=').filter(|(a, _)| *a == k).map(|(_, v)| v.to_string()))
@@ -41,10 +41,11 @@ fn main() {
                 match handle.block_on(svc.image_sized(&target, param("s").as_deref(), px)) {
                     Ok((bytes, ct)) => Response::from_data(bytes)
                         .with_header(Header::from_bytes("Content-Type", ct.as_bytes()).unwrap())
-                        .with_header(Header::from_bytes("Cache-Control", "max-age=604800").unwrap()),
-                    Err(e) => Response::from_string(e.to_string()).with_status_code(502),
+                        .with_header(Header::from_bytes("Cache-Control", "max-age=604800").unwrap())
+                        .boxed(),
+                    Err(e) => Response::from_string(e.to_string()).with_status_code(502).boxed(),
                 }
-            } else if let Some(r) = lx_service::loopback_response(&handle, &svc, &req) {
+            } else if let Some(r) = lx_service::loopback_response(&svc, &req) {
                 r
             } else if url == "/call" && *req.method() == Method::Post {
                 let mut body = String::new();
@@ -56,9 +57,9 @@ fn main() {
                     Ok(data) => json!({ "ok": true, "data": data }),
                     Err(e) => json!({ "ok": false, "error": format!("{e:#}") }),
                 };
-                Response::from_string(out.to_string()).with_header(Header::from_bytes("Content-Type", "application/json").unwrap())
+                Response::from_string(out.to_string()).with_header(Header::from_bytes("Content-Type", "application/json").unwrap()).boxed()
             } else {
-                Response::from_string("not found").with_status_code(404)
+                Response::from_string("not found").with_status_code(404).boxed()
             };
             for h in cors() {
                 resp.add_header(h);

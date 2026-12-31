@@ -81,18 +81,22 @@ pub fn run() {
             let range = request.headers().get(header::RANGE).and_then(|v| v.to_str().ok()).map(|s| s.to_string());
             let head = request.method() == tauri::http::Method::HEAD;
             tauri::async_runtime::spawn(async move {
-                let resp = match svc.loopback(&url, range.as_deref(), head).await {
+                let resp = match svc.loopback(&url, range.as_deref(), head) {
                     Some(Ok(body)) => {
-                        let cl = if head { body.end.saturating_sub(body.start).saturating_add(1) } else { body.bytes.len() as u64 };
                         let mut b = Response::builder()
                             .status(StatusCode::from_u16(body.status).unwrap_or(StatusCode::OK))
                             .header(header::CONTENT_TYPE, body.mime.as_str())
                             .header(header::ACCEPT_RANGES, "bytes")
-                            .header(header::CONTENT_LENGTH, cl);
+                            .header(header::CONTENT_LENGTH, body.content_length());
                         if body.status == 206 {
                             b = b.header(header::CONTENT_RANGE, format!("bytes {}-{}/{}", body.start, body.end, body.total));
                         }
-                        b.body(body.bytes)
+                        // A scheme handler cannot stream: it takes the whole body at once.
+                        let mut bytes = Vec::new();
+                        match std::io::Read::read_to_end(&mut body.into_reader(), &mut bytes) {
+                            Ok(_) => b.body(bytes),
+                            Err(_) => Response::builder().status(StatusCode::INTERNAL_SERVER_ERROR).body(Vec::new()),
+                        }
                     }
                     _ => Response::builder().status(StatusCode::NOT_FOUND).body(Vec::new()),
                 };

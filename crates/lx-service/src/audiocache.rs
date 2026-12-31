@@ -3,10 +3,11 @@
 use lx_core::{anyhow, bail, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 
 const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_FILE: u64 = 300 * 1024 * 1024;
@@ -37,13 +38,31 @@ pub struct Hit {
     pub via: Option<String>,
 }
 
+/// The answer to a (Range) request: bytes `start..=end` of a file of `total`.
 pub struct AudioBody {
     pub status: u16,
     pub mime: String,
     pub total: u64,
     pub start: u64,
     pub end: u64,
-    pub bytes: Vec<u8>,
+    /// Open at `start`; None for a HEAD request.
+    file: Option<std::fs::File>,
+}
+
+impl AudioBody {
+    /// Content-Length (also for HEAD, which sends no bytes).
+    pub fn content_length(&self) -> u64 {
+        self.end - self.start + 1
+    }
+
+    /// The bytes, read from disk as the player takes them.
+    pub fn into_reader(self) -> Box<dyn Read + Send> {
+        let n = self.content_length();
+        match self.file {
+            Some(f) => Box::new(f.take(n)),
+            None => Box::new(std::io::empty()),
+        }
+    }
 }
 
 pub struct AudioCache {
@@ -305,14 +324,14 @@ impl AudioCache {
         Ok(())
     }
 
-    pub async fn serve(&self, key: &str, range: Option<&str>, head: bool) -> Result<AudioBody> {
+    pub fn serve(&self, key: &str, range: Option<&str>, head: bool) -> Result<AudioBody> {
         let mime = {
             let mut map = self.index.lock().unwrap();
             let e = map.get_mut(key).ok_or_else(|| anyhow!("not cached"))?;
             e.at = now_secs();
             e.mime.clone()
         };
-        serve_file(&self.path(key), mime, range, head).await
+        serve_file(&self.path(key), mime, range, head)
     }
 }
 
@@ -390,18 +409,22 @@ pub async fn fetch(url: &str, dest: &Path, progress: impl Fn(u64, Option<u64>)) 
     Ok((mime, total))
 }
 
-/// Answers a (Range) request for `path`.
-pub async fn serve_file(path: &Path, mime: String, range: Option<&str>, head: bool) -> Result<AudioBody> {
-    let total = tokio::fs::metadata(path).await?.len().max(1);
-    let (start, end) = match range.and_then(|h| parse_range(h, total)) {
-        // WebKitGTK/GStreamer treats a short 206 slice as end-of-stream when
-        // seeking; answer the full requested range instead.
-        Some((a, b)) => (a, b),
-        None => (0, total - 1),
+/// Answers a (Range) request for `path`, always with the whole range asked for:
+/// WebKitGTK takes a 206 that stops short of it for the end of the stream, fires
+/// `ended` after a seek and so skips the song.
+pub fn serve_file(path: &Path, mime: String, range: Option<&str>, head: bool) -> Result<AudioBody> {
+    let mut file = std::fs::File::open(path)?;
+    let total = file.metadata()?.len();
+    if total == 0 {
+        bail!("empty file");
+    }
+    // A Range header that cannot be met is ignored (RFC 9110, 14.2).
+    let (status, (start, end)) = match range.and_then(|h| parse_range(h, total)) {
+        Some(r) => (206, r),
+        None => (200, (0, total - 1)),
     };
-    let status = if range.is_some() { 206 } else { 200 };
-    let bytes = if head { Vec::new() } else { read_slice(path, start, end).await? };
-    Ok(AudioBody { status, mime, total, start, end, bytes })
+    file.seek(SeekFrom::Start(start))?;
+    Ok(AudioBody { status, mime, total, start, end, file: (!head).then_some(file) })
 }
 
 fn file_is_audio(path: &Path) -> bool {
@@ -409,15 +432,6 @@ fn file_is_audio(path: &Path) -> bool {
     let Ok(mut f) = std::fs::File::open(path) else { return false };
     let n = std::io::Read::read(&mut f, &mut buf).unwrap_or(0);
     n > 0 && sniff_audio(&buf[..n]) != "application/octet-stream"
-}
-
-async fn read_slice(path: &Path, start: u64, end: u64) -> Result<Vec<u8>> {
-    let mut f = tokio::fs::File::open(path).await?;
-    f.seek(std::io::SeekFrom::Start(start)).await?;
-    let n = (end - start + 1) as usize;
-    let mut buf = vec![0u8; n];
-    f.read_exact(&mut buf).await?;
-    Ok(buf)
 }
 
 #[cfg(test)]
@@ -440,6 +454,36 @@ mod tests {
         assert_eq!(parse_range("bytes=500-", 1000), Some((500, 999)));
         assert_eq!(parse_range("bytes=-10", 1000), Some((990, 999)));
         assert_eq!(parse_range("bytes=5-1", 1000), None);
+    }
+
+    #[test]
+    fn a_range_is_answered_in_full() {
+        let path = std::env::temp_dir().join(format!("lx-serve-{}", std::process::id()));
+        // Longer than the 2 MB slices this used to be cut into.
+        let data: Vec<u8> = (0..5_000_000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&path, &data).unwrap();
+        let get = |range, head| serve_file(&path, "audio/flac".into(), range, head).unwrap();
+        let read = |b: AudioBody| {
+            let mut v = Vec::new();
+            b.into_reader().read_to_end(&mut v).unwrap();
+            v
+        };
+        for (range, status, start, end) in [
+            (Some("bytes=0-"), 206, 0, 4_999_999),
+            (Some("bytes=1000000-"), 206, 1_000_000, 4_999_999),
+            (Some("bytes=10-19"), 206, 10, 19),
+            (Some("bytes=9000000-"), 200, 0, 4_999_999),
+            (None, 200, 0, 4_999_999),
+        ] {
+            let b = get(range, false);
+            assert_eq!((b.status, b.start, b.end, b.total), (status, start, end, 5_000_000), "{range:?}");
+            assert_eq!(b.content_length(), end - start + 1);
+            assert!(read(b) == data[start as usize..=end as usize], "{range:?}");
+        }
+        let h = get(Some("bytes=0-"), true);
+        assert_eq!(h.content_length(), 5_000_000);
+        assert!(read(h).is_empty());
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
