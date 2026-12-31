@@ -314,10 +314,11 @@ pub fn lyric(path: &Path) -> LyricInfo {
     let lrc = path.with_extension("lrc");
     let text = std::fs::read(&lrc)
         .ok()
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .map(|b| crate::text::decode(&b))
         .or_else(|| {
             let tf = Probe::open(path).and_then(|p| p.read()).ok()?;
-            tf.tags().iter().find_map(|t| t.get_string(ItemKey::Lyrics).or_else(|| t.get_string(ItemKey::UnsyncLyrics)).map(str::to_string))
+            let text = tf.tags().iter().find_map(|t| t.get_string(ItemKey::Lyrics).or_else(|| t.get_string(ItemKey::UnsyncLyrics)))?;
+            Some(crate::text::fix_latin1(text.to_string()))
         })
         .unwrap_or_default();
     LyricInfo { lyric: text, ..Default::default() }
@@ -452,6 +453,31 @@ mod tests {
 
     fn ffmpeg(args: &[&str]) -> bool {
         std::process::Command::new("ffmpeg").args(["-v", "error", "-y"]).args(args).status().is_ok_and(|s| s.success())
+    }
+
+    #[test]
+    fn reads_gbk_lyrics() {
+        let dir = std::env::temp_dir().join(format!("lx-local-gbk-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let want = "[00:05.00]录音师 Recording Engineer：李军\n[00:09.00]窗外是蓝星";
+        let gbk = encoding_rs::GBK.encode(want).0.into_owned();
+        // ID3v2.3 with a USLT frame: Latin-1 flag, language, empty description,
+        // then the GBK bytes. Followed by silent MPEG frames.
+        let body = [b"\0chi\0", &gbk[..]].concat();
+        let frame = [b"USLT", &(body.len() as u32).to_be_bytes()[..], &[0, 0], &body].concat();
+        let n = frame.len() as u32;
+        let size = [(n >> 21) as u8 & 0x7f, (n >> 14) as u8 & 0x7f, (n >> 7) as u8 & 0x7f, n as u8 & 0x7f];
+        let mut mp3 = [b"ID3\x03\0\0", &size[..], &frame].concat();
+        for _ in 0..20 {
+            mp3.extend([0xFF, 0xFB, 0x90, 0x00]);
+            mp3.extend([0; 413]);
+        }
+        let path = dir.join("歌.mp3");
+        std::fs::write(&path, mp3).unwrap();
+        assert_eq!(lyric(&path).lyric, want, "embedded");
+        std::fs::write(dir.join("歌.lrc"), encoding_rs::GBK.encode("[00:01.00]旁边的歌词").0).unwrap();
+        assert_eq!(lyric(&path).lyric, "[00:01.00]旁边的歌词", "beside the file");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Needs ffmpeg: `cargo test -p lx-service -- --ignored`.

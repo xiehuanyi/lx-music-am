@@ -5,6 +5,7 @@ mod bili;
 mod download;
 mod local;
 mod store;
+mod text;
 mod userapi;
 
 use audiocache::AudioCache;
