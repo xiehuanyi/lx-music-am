@@ -9,6 +9,13 @@ description = "洛雪音乐 AM — an Apple Music style LX Music client in Rust 
 name = "lx_music_am_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# Loads the UI from the embedded `dist` instead of the Vite server. On by default
+# so that a plain `cargo build --release` works; `tauri dev` turns it off again
+# (it can only do that for a default feature, not for one set on `tauri` below).
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

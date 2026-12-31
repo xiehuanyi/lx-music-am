@@ -1,6 +1,6 @@
 import { reactive, watch } from 'vue'
 import { api } from '../lib/api'
-import type { MusicInfo, UserList } from '../lib/types'
+import type { LxBackup, MusicInfo, UserList } from '../lib/types'
 import { debounce, uid } from '../lib/format'
 
 export interface Library {
@@ -56,6 +56,22 @@ export function createPlaylist(name: string, songs: MusicInfo[] = []): UserList 
   library.playlists.push(l)
   addToList(l.id, songs)
   return library.playlists[library.playlists.length - 1]
+}
+
+/**
+ * Adds the playlists of an LX Music backup; LX's favourites go into 我喜欢的音乐.
+ * A list that was imported before gets its new songs instead of a second copy.
+ * Returns how many songs were new.
+ */
+export function importLxLists(lists: LxBackup['lists']): number {
+  let added = 0
+  for (const l of lists) {
+    // LX ids can hold a whole playlist URL; ours end up in a route.
+    const id = l.id === 'love' ? 'love' : 'lx_' + l.id.replace(/[^\w-]/g, '_')
+    if (!findList(id)) library.playlists.push({ id, name: l.name, createdAt: Date.now(), list: [] })
+    added += addToList(id, l.songs)
+  }
+  return added
 }
 
 export function findList(id: string): UserList | undefined {

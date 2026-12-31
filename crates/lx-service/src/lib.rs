@@ -4,7 +4,9 @@ mod audiocache;
 mod bili;
 mod download;
 mod local;
+mod lxbackup;
 mod store;
+mod text;
 mod userapi;
 
 use audiocache::AudioCache;
@@ -369,6 +371,11 @@ impl Service {
                 self.downloads.set_dir(&self.store, &dir)?;
                 Ok(Value::String(dir))
             }
+            "lxBackupRead" => {
+                use base64::{engine::general_purpose::STANDARD, Engine};
+                let file = STANDARD.decode(arg::<String>(&args, "data")?)?;
+                to_json(tokio::task::spawn_blocking(move || lxbackup::parse(&file)).await??)
+            }
             "storeGet" => {
                 let key: String = arg(&args, "key")?;
                 self.store.get(&key)
@@ -520,7 +527,7 @@ impl Service {
 
     /// Requests to the loopback server: `/audio?k=` (cache) and `/local?k=`
     /// (local music, by token). None for any other path.
-    pub async fn loopback(&self, url: &str, range: Option<&str>, head: bool) -> Option<Result<AudioBody>> {
+    pub fn loopback(&self, url: &str, range: Option<&str>, head: bool) -> Option<Result<AudioBody>> {
         let (route, query) = url.split_once('?')?;
         let key = query
             .split('&')
@@ -528,9 +535,9 @@ impl Service {
             .and_then(|v| lx_core::urlencoding::decode(&v).ok().map(|s| s.into_owned()))
             .unwrap_or_default();
         Some(match route {
-            "/audio" => self.audio.serve(&key, range, head).await,
+            "/audio" => self.audio.serve(&key, range, head),
             "/local" => match self.local.path_of(&key) {
-                Some(p) => audiocache::serve_file(&p, local::mime_for(&p).into(), range, head).await,
+                Some(p) => audiocache::serve_file(&p, local::mime_for(&p).into(), range, head),
                 None => Err(anyhow!("unknown token")),
             },
             _ => return None,
@@ -629,52 +636,46 @@ impl Service {
 }
 
 fn audio_loopback_thread(svc: Arc<Service>, server: tiny_http::Server) {
-    let rt = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
-        Ok(rt) => rt,
-        Err(_) => return,
-    };
-    let handle = rt.handle().clone();
     for req in server.incoming_requests() {
         let svc = svc.clone();
-        let handle = handle.clone();
+        // A thread each: a response lasts as long as the player takes to read it.
         std::thread::spawn(move || {
             // No CORS headers: `<audio>` needs none, and without them other pages
             // on this machine cannot read what this server returns.
-            let resp = loopback_response(&handle, &svc, &req)
-                .unwrap_or_else(|| tiny_http::Response::from_string("not found").with_status_code(404));
+            let resp = loopback_response(&svc, &req).unwrap_or_else(not_found);
             let _ = req.respond(resp);
         });
     }
 }
 
+pub type LoopbackResponse = tiny_http::Response<Box<dyn std::io::Read + Send>>;
+
+fn not_found() -> LoopbackResponse {
+    tiny_http::Response::from_string("not found").with_status_code(404).boxed()
+}
+
 /// The loopback server's answer to `req` (`/audio?k=`, `/local?k=`), or None for
 /// another path. Shared by the app and the dev bridge.
-pub fn loopback_response(
-    handle: &tokio::runtime::Handle,
-    svc: &Service,
-    req: &tiny_http::Request,
-) -> Option<tiny_http::Response<std::io::Cursor<Vec<u8>>>> {
+pub fn loopback_response(svc: &Service, req: &tiny_http::Request) -> Option<LoopbackResponse> {
     let range = req.headers().iter().find(|h| h.field.equiv("Range")).map(|h| h.value.as_str().to_string());
     let head = *req.method() == tiny_http::Method::Head;
-    let body = match handle.block_on(svc.loopback(req.url(), range.as_deref(), head))? {
+    let body = match svc.loopback(req.url(), range.as_deref(), head)? {
         Ok(b) => b,
-        Err(_) => return Some(tiny_http::Response::from_string("not found").with_status_code(404)),
+        Err(_) => return Some(not_found()),
     };
     let header = |k: &str, v: &str| tiny_http::Header::from_bytes(k.as_bytes(), v.as_bytes()).ok();
-    let cl = if head { body.end.saturating_sub(body.start).saturating_add(1) } else { body.bytes.len() as u64 };
-    let mut r = tiny_http::Response::from_data(body.bytes).with_status_code(body.status);
-    for h in [
+    let headers = [
         header("Content-Type", &body.mime),
         header("Accept-Ranges", "bytes"),
-        header("Content-Length", &cl.to_string()),
         (body.status == 206).then(|| header("Content-Range", &format!("bytes {}-{}/{}", body.start, body.end, body.total))).flatten(),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        r.add_header(h);
-    }
-    Some(r)
+    ];
+    let (status, len) = (body.status, body.content_length() as usize);
+    // tiny_http switches to chunked above 32 KB, which drops Content-Length, and
+    // without that WebKitGTK does not know how long the song is.
+    Some(
+        tiny_http::Response::new(status.into(), headers.into_iter().flatten().collect(), body.into_reader(), Some(len), None)
+            .with_chunked_threshold(usize::MAX),
+    )
 }
 
 fn sniff_image(b: &[u8]) -> &'static str {
