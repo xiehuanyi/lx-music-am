@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { api } from '../lib/api'
 import { detectSource, extractLink, fetchWholeList } from '../lib/importList'
 import type { Source } from '../lib/types'
 import { SOURCES, SOURCE_NAMES } from '../lib/types'
-import { createPlaylist } from '../stores/library'
+import { createPlaylist, importLxLists } from '../stores/library'
 import { toast, ui } from '../stores/ui'
 import Segmented from './Segmented.vue'
 
@@ -15,6 +16,7 @@ const busy = ref(false)
 const progress = ref('')
 const error = ref('')
 const input = ref<HTMLTextAreaElement>()
+const fileInput = ref<HTMLInputElement>()
 const options = SOURCES.map(s => ({ value: s, label: SOURCE_NAMES[s] }))
 
 const link = computed(() => extractLink(text.value))
@@ -23,7 +25,10 @@ watch(detected, s => s && (source.value = s))
 
 let seq = 0
 function close() {
+  // Also drops an import still running, which then no longer resets these itself.
   seq++
+  busy.value = false
+  progress.value = ''
   ui.importList = false
 }
 
@@ -46,6 +51,42 @@ async function run() {
   } catch (e) {
     if (my === seq) error.value = e instanceof Error ? e.message : String(e)
   } finally {
+    if (my === seq) {
+      busy.value = false
+      progress.value = ''
+    }
+  }
+}
+
+const toBase64 = (f: File) =>
+  new Promise<string>((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result).split(',')[1] ?? '')
+    r.onerror = () => reject(new Error('读不了这个文件'))
+    r.readAsDataURL(f)
+  })
+
+/** An LX Music backup (.lxmc / .json): every playlist in it at once. */
+async function importBackup(e: Event) {
+  const el = e.target as HTMLInputElement
+  const f = el.files?.[0]
+  if (!f || busy.value) return
+  const my = ++seq
+  busy.value = true
+  error.value = ''
+  progress.value = '正在读取备份…'
+  try {
+    const b = await api.lxBackupRead(await toBase64(f))
+    if (my !== seq) return
+    const added = importLxLists(b.lists)
+    const names = b.lists.map(l => `「${l.name}」`)
+    const what = names.length > 3 ? `${names.slice(0, 3).join('')}等 ${names.length} 个歌单` : names.join('')
+    toast(`已导入${what}，新增 ${added} 首${b.skipped ? `，跳过 ${b.skipped} 首本地或重复的歌` : ''}`, 'info', 4000)
+    close()
+  } catch (err) {
+    if (my === seq) error.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    el.value = ''
     if (my === seq) {
       busy.value = false
       progress.value = ''
@@ -95,6 +136,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
         <div v-if="error" class="err">{{ error }}</div>
         <div v-else-if="progress" class="progress"><span class="spin" />{{ progress }}</div>
         <div class="actions">
+          <button class="btn lx" :disabled="busy" title="洛雪音乐「设置 → 备份与恢复」导出的 .lxmc 文件" @click="fileInput?.click()">从洛雪备份导入…</button>
+          <input ref="fileInput" type="file" accept=".lxmc,.json" hidden @change="importBackup" />
           <button class="btn" @click="close">取消</button>
           <button class="btn ok" :disabled="!link || busy" @click="run">导入</button>
         </div>
@@ -189,6 +232,9 @@ textarea:focus {
   color: var(--text);
   font-size: 13px;
   font-weight: 500;
+}
+.btn.lx {
+  margin-right: auto;
 }
 .btn:hover {
   background: var(--fill-strong);

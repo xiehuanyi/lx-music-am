@@ -72,6 +72,8 @@ export interface UserApiStatus {
 }
 
 export interface UserList { id: string; name: string; createdAt: number; list: MusicInfo[] }
+/** Playlists read from an LX Music backup (crates/lx-service/src/lxbackup.rs). */
+export interface LxBackup { lists: { id: string; name: string; songs: MusicInfo[] }[]; skipped: number }
 
 export const SOURCE_NAMES: Record<SongSource, string> = {
   kw: '酷我', kg: '酷狗', tx: 'QQ音乐', wy: '网易云', mg: '咪咕', local: '本地',

@@ -4,6 +4,7 @@ mod audiocache;
 mod bili;
 mod download;
 mod local;
+mod lxbackup;
 mod store;
 mod text;
 mod userapi;
@@ -369,6 +370,11 @@ impl Service {
                 }
                 self.downloads.set_dir(&self.store, &dir)?;
                 Ok(Value::String(dir))
+            }
+            "lxBackupRead" => {
+                use base64::{engine::general_purpose::STANDARD, Engine};
+                let file = STANDARD.decode(arg::<String>(&args, "data")?)?;
+                to_json(tokio::task::spawn_blocking(move || lxbackup::parse(&file)).await??)
             }
             "storeGet" => {
                 let key: String = arg(&args, "key")?;

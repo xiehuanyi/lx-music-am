@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import type {
-  BiliFind, BiliSearchPage, BiliTask, BiliVideo, BoardItem, BoardListResult, LyricInfo, MusicInfo, Quality, SearchResult, SongSource, SongTask, Source, SongListDetail,
+  BiliFind, BiliSearchPage, BiliTask, BiliVideo, BoardItem, BoardListResult, LxBackup, LyricInfo, MusicInfo, Quality, SearchResult, SongSource, SongTask, Source, SongListDetail,
   SongListPage, SongListSort, TagsResult, UserApiInfo, UserApiStatus,
 } from './types'
 
@@ -165,6 +165,8 @@ export const api = {
   userApiImportUrl: (url: string) => call<UserApiInfo>('userApiImportUrl', { url }),
   userApiRemove: (id: string) => call<UserApiInfo[]>('userApiRemove', { id }),
   userApiActivate: (id: string | null) => call<UserApiStatus>('userApiActivate', { id }),
+  /** Playlists of an LX Music backup file (`data`: its bytes as base64). */
+  lxBackupRead: (data: string) => call<LxBackup>('lxBackupRead', { data }),
   storeGet: <T>(key: string) => call<T | null>('storeGet', { key }),
   storeSet: (key: string, value: unknown) => call<boolean>('storeSet', { key, value }),
 }
