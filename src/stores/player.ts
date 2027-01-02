@@ -52,6 +52,8 @@ let fails = 0
 let pendingSeek: { id: string; t: number } | null = null
 const setPendingSeek = (id: string, t: number) => (pendingSeek = t > 0 ? { id, t } : null)
 const pendingSeekFor = (id: string) => (pendingSeek?.id === id ? pendingSeek.t : 0)
+/** Start position pinned on loadedmetadata for the latest src; seek() can still update it. */
+let startSeek: { seq: number; t: number } | null = null
 let loadedUrlFor = ''
 let refetchedFor = ''
 let cacheKeyFor = ''
@@ -91,7 +93,12 @@ const history: number[] = []
 audio.volume = settings.volume
 watch(() => settings.volume, v => (audio.volume = Math.min(1, Math.max(0, v))))
 
-audio.addEventListener('timeupdate', () => (player.time = audio.currentTime))
+audio.addEventListener('timeupdate', () => {
+  // While a new song's link is being fetched, audio still holds the previous
+  // song's stream; letting its timeupdate overwrite player.time made toggling or
+  // falling back to another copy resume the new song at the old position.
+  if (srcSeq === loadSeq && loadedUrlFor === current.value?.id) player.time = audio.currentTime
+})
 audio.addEventListener('durationchange', () => {
   if (Number.isFinite(audio.duration)) player.duration = audio.duration
 })
@@ -299,11 +306,14 @@ async function load(index: number, autoplay = true) {
     audio.src = src
     const t = pendingSeekFor(song.id)
     pendingSeek = null
-    if (t) {
-      // Skip it if another song was opened before this one's metadata arrived;
-      // otherwise the listener would fire for that song instead.
-      audio.addEventListener('loadedmetadata', () => seq === loadSeq && (audio.currentTime = t), { once: true })
-    }
+    startSeek = { seq, t }
+    // Pin the start position for t = 0 too: reusing one audio element, some
+    // WebKit builds keep the previous stream's currentTime across a src change.
+    // Skip it if another song was opened before this one's metadata arrived;
+    // otherwise the listener would fire for that song instead.
+    audio.addEventListener('loadedmetadata', () => {
+      if (seq === loadSeq) audio.currentTime = startSeek?.seq === seq ? startSeek.t : t
+    }, { once: true })
     await audio.play()
     addRecent(song)
   } catch (e) {
@@ -471,8 +481,11 @@ export function seek(t: number) {
   if (!current.value) return
   t = Math.max(0, Math.min(t, player.duration || t))
   player.time = t
-  if (loadedUrlFor === current.value.id && audio.src) audio.currentTime = t
-  else setPendingSeek(current.value.id, t)
+  if (loadedUrlFor === current.value.id && audio.src) {
+    audio.currentTime = t
+    // A seek before metadata arrives overrides the load's start position.
+    if (startSeek?.seq === loadSeq) startSeek.t = t
+  } else setPendingSeek(current.value.id, t)
 }
 
 export function toggleShuffle() {
